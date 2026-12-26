@@ -4,6 +4,7 @@ import { api, act } from './api.js';
 import { SCALES, badge } from './ranks.js';
 import * as store from './store.js';
 import { copy } from './transfer.js';
+import { deviceList } from './devices.js';
 import { importFile, passwordAsk, showInvite } from './setup.js';
 
 const save = (data) => act(() => api('settings', 'PATCH', data));
@@ -24,7 +25,8 @@ function devices() {
   const { state, text, at } = store.status;
   return section('Устройства', null,
     h('p', NOTE[state], state === 'ok' && at ? h('span.muted', `, ${at.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}`) : ''), text && state !== 'ok' && h('p.muted.small', text),
-    h('p.muted.small', { style: { margin: '4px 0 14px', overflowWrap: 'anywhere' } }, `Хранилище: ${store.where()}. Туда уходят только зашифрованные файлы.`),
+    deviceList(),
+    h('p.muted.small', { style: { margin: '10px 0 14px', overflowWrap: 'anywhere' } }, `Хранилище: ${store.where()}. Туда уходят только зашифрованные файлы.`),
     h('div.row.wrap', btn('Подключить устройство', () => passwordAsk('Подключить устройство', 'Введи пароль LIFE, чтобы показать код.', async (p) => showInvite(await store.invite(p))), { ic: 'smartphone' }),
       btn('Сменить токен', () => form({ title: 'Новый токен GitHub', fields: [{ name: 'token', label: 'Токен', type: 'password', required: true }], save: async (v) => { await store.setToken(v.token.trim()); toast('Токен принят'); S.refresh(); } }), { kind: 'plain' })),
     h('label.check', { style: { marginTop: '10px' } }, h('input', { type: 'checkbox', checked: !store.remembers(), 'data-f': 'ask', onchange: (e) => act(() => store.setRemember(!e.target.checked)) }), 'Спрашивать пароль при каждом открытии на этом устройстве'),

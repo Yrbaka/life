@@ -3,6 +3,7 @@ import { S, h, icon, menu, toast, today } from './ui.js';
 import { api, t } from './api.js';
 import { status, onChange, sync, boot as openStore } from './store.js';
 import { isEmpty } from './transfer.js';
+import { startDevices } from './devices.js';
 import { setupView, unlockView, welcomeView } from './setup.js';
 import { quickAdd } from './forms.js';
 import { todayView } from './view-today.js';
@@ -81,7 +82,7 @@ async function settle() {
   if (document.hidden || gate) return;
   if ((stale || shownDay !== today()) && quiet()) { stale = false; shownDay = today(); await render(false); }
 }
-onChange((what) => { if (what === 'status') drawStatus(); else { stale = true; settle(); } });
+onChange((what) => { if (what === 'status') drawStatus(); else if (what !== 'devices' || location.hash.startsWith('#/settings')) { stale = true; settle(); } });
 setInterval(settle, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { settle(); sync(); } });
 addEventListener('online', () => sync());
@@ -125,7 +126,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyN') { e.preventDefault(); quickAdd(); }
 });
 
-async function enter() { gate = null; if (!location.hash || location.hash.startsWith('#c=')) history.replaceState(null, '', '#/today'); await render(true); sync(); remind(); }
+async function enter() { gate = null; if (!location.hash || location.hash.startsWith('#c=')) history.replaceState(null, '', '#/today'); await render(true); sync(); remind(); startDevices(); }
 async function begin() {
   updates();
   let state;

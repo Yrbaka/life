@@ -1,11 +1,12 @@
 // Создан автоматически (build.py). Приложение целиком лежит на устройстве и открывается без интернета.
-const VERSION = 'e2cf5c083da3', CACHE = `life-${VERSION}`;
+const VERSION = '403028693bb6', CACHE = `life-${VERSION}`;
 const FILES = {
  "api.js": "2532e09d743da74e440a6e6bc0350c9e0e65dd9af663c71dbb0e860b281d2f18",
- "app.js": "c06e9981c3376e627fdce33868b228636580b7143fc37e10769f20f9592c4aa7",
+ "app.js": "cfe574948e71a7f7df65de6a0bfe7d8f42518a8486b744d2c6e14b02e3732361",
  "apple-touch-icon.png": "82296b8d47a2ffdbb7a3204b95a86abb0188b36e7e84992b63b6c8965b5fd5db",
  "backend.js": "ff6e85d326b2f92b52105201c036da0b3a3c57dd1cdb91f63a92facce1e9f477",
  "crypto.js": "711457a292392473c680980991d201a8bc2a9388773adb156305b76383ff7b42",
+ "devices.js": "6348562fc7a04cf29bec3220bb3a3ae5d8e4a34063c25c5830a0b60079907ee3",
  "favicon.png": "34d60634b880a06fcef64700e3a5ee5334de5eef250de0874aa94d96fc693f12",
  "forms.js": "9a9c1497717bc140b143d65a2479b12734759493279ce85a625115b1c1062dc1",
  "github.js": "21fbac0d714ae4df03aadb668d03880fa486733e2f1e0c2dad371157ab88a5e2",
@@ -14,7 +15,7 @@ const FILES = {
  "icon-512.png": "d1371148ac951249a088d8debeef21491cdbe4931adc91a06ac5366a43448040",
  "icon-maskable.png": "7d57cec40549904e45ee65844f814de31900459dcf0593da74028c20e37ccf8c",
  "index.html": "0698d84cb846f480d3ff489fb864fc34d3de92886269ca023e623fb60ca0da27",
- "life.css": "7f63b4a3f6d9f8e7db3e4d87e636f26e7df043f6ce1d2bd025410b2a8f26dd44",
+ "life.css": "ea9bcdb212c79dec9a14afc2e9bb56e2a7352c367d20df73a69e15282edfad83",
  "manifest.webmanifest": "10d5aaae3b73a8e10410347c1773e17aa60dcd9d940e0c87d85a1b98229db147",
  "merge.js": "4c8c66197ef3b93c7f06a7e227dc487beca3542241f31127d555a34a196d935d",
  "onest-cyrillic-ext-wght-normal.woff2": "1c1ed2f3d83ad6d60dab0ecab8629f6bdb8ec062821908013176638ede5ec1a6",
@@ -28,7 +29,7 @@ const FILES = {
  "sprite.svg": "0e5b9ff9064ad3bfd0646486a92ad5f494cb5979dfb6dce112da619bde582eea",
  "sql-wasm.js": "694ca5b36aa3e6e71f417819d7df390b65343665fcfa5c69015ca33d93d291b3",
  "sql-wasm.wasm": "0734155c83e493983d1f2ff5b09a4fab6e35a32e9449c7e4e545756439f62d73",
- "store.js": "aca4527a66785caa4bc079d05ec4c7fa7483be83dce768f681b211416ec3c3d1",
+ "store.js": "ebf09596a66029d18d8938a689211cbc8bfd29468d5235afeb8dde9c81019ff4",
  "transfer.js": "9e79e1538f618d776c7de7d3d49b99d1cf5fde2d2605f1fce03d4ac660093266",
  "ui.js": "16f4e2d560a2ad1d36d6531528ce4cce819c13221ae0331f9f6a1a59e1fe6cc7",
  "view-areas.js": "9d5899bf4883bde7db0babab8df203d78eb69b483820e8347e03bf50c9284fe6",
@@ -37,7 +38,7 @@ const FILES = {
  "view-habits.js": "b44f1c80ec0875e7b75e9735d1dfd7c5ef96bce4f3f7b85b38a1c0f6148c6447",
  "view-history.js": "36f2ce90ae53f99ce7dc83f29d0d4e4ca5b253a1bf9225f642e510d1e5d6170c",
  "view-lists.js": "fcb3418adb6e074033fc50e3a9bf79bdac74cbfbbc6754722a476e6651505710",
- "view-settings.js": "72bc6382dcebb486158ea7a1b349122858f4e4e92e07d6775c405b9c21303c52",
+ "view-settings.js": "6eb5964a53c5bfbae9f89a1a1bae43b9a5610d52967d0f6d98cb765d908b9b62",
  "view-today.js": "e67d60ca1b54159a89edd47dfde9f35d083ec4e9c661f836d0d37f574118853e"
 };
 const hex = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');

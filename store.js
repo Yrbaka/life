@@ -24,7 +24,7 @@ const see = (rows) => { for (const r of Object.values(rows)) clock = Math.max(cl
 // Старые номера из прежней LIFE маленькие, новые строятся из времени создания
 let lastId = 0;
 export const newId = () => { lastId = Math.max(lastId + 1, Date.now() * 1000 + Math.floor(Math.random() * 1000)); return lastId; };
-const BY_KEY = { sleep: (id) => id.slice(0, 4), habit_logs: (id) => id.split('_')[1].slice(0, 7), settings: () => 'all', medals: (id) => id };
+const BY_KEY = { sleep: (id) => id.slice(0, 4), habit_logs: (id) => id.split('_')[1].slice(0, 7), settings: () => 'all', devices: () => 'all', medals: (id) => id };
 const WHOLE = new Set([...Object.keys(BY_KEY), 'days']); // записи с готовым ключом: два устройства могут создать одну и ту же
 const shard = (table, id) => `${table}.${BY_KEY[table] ? BY_KEY[table](String(id)) : id < 1e12 ? `o${Math.floor(id / 400)}` : new Date(id / 1000).toISOString().slice(0, 7)}`;
 
@@ -117,13 +117,13 @@ async function pull(list, head) {
   const known = new Map([...files].map(([n, x]) => [x.path, x.sha])), need = Object.entries(list).filter(([p, sha]) => p.startsWith('d/') && known.get(p) !== sha);
   const got = [];
   for (let i = 0; i < need.length; i += 6) got.push(...await Promise.all(need.slice(i, i + 6).map(async ([path, sha]) => ({ path, sha, ...(await unseal(keys, await hub.read(sha), path)) }))));
-  let changed = false;
+  let changed = false, met = false;
   await lock(async () => {
     for (const g of got) {
       const x = await fileFor(g.name); await catchUp(g.name, x);
       const rows = mergeRows(x.rows, g.rows);
       see(g.rows);
-      if (!same(rows, x.rows)) { changed = true; cache.delete(g.name.split('.')[0]); }
+      if (!same(rows, x.rows)) { if (g.name.startsWith('devices.')) met = true; else changed = true; cache.delete(g.name.split('.')[0]); }
       x.rows = rows; x.sha = g.sha; x.dirty = !same(rows, g.rows);
       await saveFile(g.name, x);
     }
@@ -132,6 +132,7 @@ async function pull(list, head) {
     tabs?.postMessage(got.map((g) => g.name));
   });
   if (changed) listeners.forEach((f) => f('data'));
+  else if (met) listeners.forEach((f) => f('devices'));
 }
 
 // ---------- вход ----------
@@ -185,5 +186,7 @@ export async function connect({ owner, repo, token, password, remember = true })
 export async function setToken(token) { const h = github({ ...conf, token }); await h.check(); conf = { ...conf, token: await seal(keys, token, 'token') }; await putMeta('conf', conf); hub = h; await sync(); if (status.state === 'broken') throw new Error(status.text); }
 export async function invite(password) { await openVault(password, conf.vault); return makeInvite(password, { owner: conf.owner, repo: conf.repo, token: await unseal(keys, conf.token, 'token') }); }
 export const acceptInvite = async (code, password, remember) => connect({ ...(await readInvite(password, code)), password, remember });
+// Своё имя устройство придумывает один раз и держит у себя
+export async function device(name) { let me = await getMeta('device'); if (!me) { me = { id: `x${crypto.randomUUID().slice(0, 13)}`, name }; await putMeta('device', me); } return me; }
 export const pending = () => [...files.values()].some((x) => x.dirty);
-export async function forget() { clearTimeout(timer); keys = hub = null; tabs?.postMessage('forget'); (await open()).close(); idb = null; await new Promise((ok) => { const r = indexedDB.deleteDatabase('life'); r.onsuccess = r.onerror = r.onblocked = ok; }); }
+export async function forget() { const me = await getMeta('device'); if (me && table('devices').has(me.id)) { await write([{ table: 'devices', id: me.id, del: true }]); await Promise.race([sync(), new Promise((ok) => { setTimeout(ok, 5000); })]); } clearTimeout(timer); keys = hub = null; tabs?.postMessage('forget'); (await open()).close(); idb = null; await new Promise((ok) => { const r = indexedDB.deleteDatabase('life'); r.onsuccess = r.onerror = r.onblocked = ok; }); }

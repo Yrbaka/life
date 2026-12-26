@@ -245,3 +245,6 @@ dialog .chip { background: var(--press) } dialog .chip[aria-pressed=true] { back
 .code { display: block; width: 100%; font: 13px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); max-height: 120px; overflow: auto; user-select: all }
 .qrcode { width: min(260px, 100%); aspect-ratio: 1; border-radius: 12px; display: block; margin: 0 auto 14px; image-rendering: pixelated; background: #fff }
 @media (max-width: 760px) { .cloud { display: none } }
+
+/* Список устройств */
+.devices { margin-top: 10px } .devices .li { gap: 10px } .devices .live { color: var(--rest) } .devices .live::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--rest); margin-right: 7px }
