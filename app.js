@@ -5,14 +5,14 @@ import { status, onChange, sync, boot as openStore } from './store.js';
 import { isEmpty } from './transfer.js';
 import { setupView, unlockView, welcomeView } from './setup.js';
 import { quickAdd } from './forms.js';
-import { todayView } from './views/today.js';
-import { calendarView } from './views/calendar.js';
-import { areasView, areaView } from './views/areas.js';
-import { goalsView } from './views/goals.js';
-import { habitsView } from './views/habits.js';
-import { listsView } from './views/lists.js';
-import { historyView } from './views/history.js';
-import { settingsView } from './views/settings.js';
+import { todayView } from './view-today.js';
+import { calendarView } from './view-calendar.js';
+import { areasView, areaView } from './view-areas.js';
+import { goalsView } from './view-goals.js';
+import { habitsView } from './view-habits.js';
+import { listsView } from './view-lists.js';
+import { historyView } from './view-history.js';
+import { settingsView } from './view-settings.js';
 
 const VIEWS = { today: todayView, calendar: calendarView, areas: areasView, area: areaView, goals: goalsView, habits: habitsView, lists: listsView, history: historyView, settings: settingsView };
 // путь, подпись, иконка, есть ли в нижней панели телефона
@@ -111,7 +111,7 @@ async function remind() {
       if (late < 0 || late > 10 || seen.includes(r.key)) continue;
       seen.push(r.key);
       const reg = 'Notification' in window && Notification.permission === 'granted' && await navigator.serviceWorker?.getRegistration();
-      if (reg) await reg.showNotification(r.title, { body: r.body, icon: 'icons/icon-192.png', tag: r.key });
+      if (reg) await reg.showNotification(r.title, { body: r.body, icon: 'icon-192.png', tag: r.key });
       else toast(`${r.title}. ${r.body}`);
     }
     try { localStorage.setItem('life-seen', JSON.stringify(seen.slice(-200))); } catch { /* не страшно */ }

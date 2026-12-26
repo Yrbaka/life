@@ -82,7 +82,7 @@ export function welcomeView(done) {
 
 export const passwordAsk = (title, note, work) => form({ title, action: 'Дальше', fields: [{ name: 'p', label: note, type: 'password', required: true }], save: async (v) => { await work(v.p); } });
 export async function showInvite(text) {
-  if (!window.qrcode) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/qrcode.js'; s.onload = ok; s.onerror = () => no(new Error('Не получилось нарисовать код')); document.head.append(s); });
+  if (!window.qrcode) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'qrcode.js'; s.onload = ok; s.onerror = () => no(new Error('Не получилось нарисовать код')); document.head.append(s); });
   const url = `${location.origin}${location.pathname}#c=${text}`, qr = window.qrcode(0, 'L'); qr.addData(url); qr.make();
   const n = qr.getModuleCount(), c = h('canvas.qrcode', { width: (n + 8) * 4, height: (n + 8) * 4, role: 'img', 'aria-label': 'QR-код подключения' }), pen = c.getContext('2d');
   pen.fillStyle = '#fff'; pen.fillRect(0, 0, c.width, c.height); pen.fillStyle = '#111';

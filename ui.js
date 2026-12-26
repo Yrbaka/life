@@ -32,7 +32,7 @@ export function icon(name, color) {
   svg.setAttribute('aria-hidden', 'true');
   if (color) svg.style.setProperty('--c', color);
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', `icons/sprite.svg#${name}`);
+  use.setAttribute('href', `sprite.svg#${name}`);
   svg.append(use);
   return svg;
 }

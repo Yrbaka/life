@@ -6,8 +6,8 @@ const KEYS = { sleep: (r) => r.date, habit_logs: (r) => `${r.habit_id}_${r.date}
 const DROP = { sleep: ['date'], habit_logs: ['habit_id', 'date'], settings: ['key'], medals: ['n', 'v'], days: ['date'] };
 
 async function sqlite(bytes) {
-  if (!window.initSqlJs) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/sql-wasm.js'; s.onload = ok; s.onerror = () => no(new Error('Не получилось загрузить чтение базы')); document.head.append(s); });
-  const SQL = await window.initSqlJs({ locateFile: (f) => `vendor/${f}` });
+  if (!window.initSqlJs) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'sql-wasm.js'; s.onload = ok; s.onerror = () => no(new Error('Не получилось загрузить чтение базы')); document.head.append(s); });
+  const SQL = await window.initSqlJs({ locateFile: (f) => `${f}` });
   bytes[18] = bytes[19] = 1; // база прежней LIFE помечена как WAL, а здесь один файл без журнала
   return new SQL.Database(bytes);
 }
