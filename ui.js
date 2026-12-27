@@ -1,6 +1,6 @@
 // Общие детали интерфейса: создание элементов, окна, формы, даты.
 
-export const S = { settings: {}, areas: [], medals: {}, refresh: async () => {} };
+export const S = { settings: {}, areas: [], medals: {}, bgs: [], refresh: async () => {} };
 export const areaOf = (id) => S.areas.find((a) => a.id === id);
 // Отдых: отмечен сам или всё его направление. Он зелёный и не занимает рабочее время.
 export const isRest = (x) => !!(x.rest || areaOf(x.area_id)?.is_rest);

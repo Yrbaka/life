@@ -1,6 +1,6 @@
 // Хранилище на устройстве: IndexedDB с зашифрованными файлами и обмен с GitHub.
 // Данные разбиты на файлы по таблицам и месяцам, чтобы не пересылать всё из-за одной галочки.
-import { seal, unseal, fileName, openVault, newVault, makeInvite, readInvite } from './crypto.js';
+import { sealBytes, unsealBytes, randomName, seal, unseal, fileName, openVault, newVault, makeInvite, readInvite } from './crypto.js';
 import { alive, mergeRow, mergeRows, same } from './merge.js';
 import { github } from './github.js';
 
@@ -93,21 +93,23 @@ async function round() {
     let tree = null;
     if (head !== conf.head || dirty().length) {
       if (dirty().length) say('sending');
-      const remote = await hub.files(head);
-      tree = remote.tree;
-      if (head !== conf.head) await pull(remote.files, head);
+      const now = await hub.files(head);
+      tree = now.tree;
+      await remember(now.files);
+      if (head !== conf.head) await pull(now.files, head);
     }
     // Берём на отправку то, что есть сейчас. Что изменится за это время, уйдёт следующим заходом.
     await writing;
     const batch = dirty().map(([name, x]) => ({ name, x, rows: x.rows, body: x.body }));
-    if (!batch.length) return;
+    if (!batch.length) return pushBlobs();
     try {
       const made = await hub.commit(head, tree, Object.fromEntries(batch.map((b) => [b.x.path, b.body])));
       conf = { ...conf, head: made };
       const now = (await hub.files(made)).files;
       await lock(async () => { for (const b of batch) { await catchUp(b.name, b.x); b.x.sha = now[b.x.path]; if (b.x.rows === b.rows) b.x.dirty = false; await saveFile(b.name, b.x); } });
       await putMeta('conf', conf);
-      if (!dirty().length) return;
+      await remember(now);
+      if (!dirty().length) return pushBlobs();
     } catch (e) { if (e.code !== 'conflict') throw e; await new Promise((ok) => { setTimeout(ok, 200 + Math.random() * 800); }); }
   }
   throw new Error('Другое устройство сейчас тоже сохраняет, попробую ещё раз');
@@ -135,6 +137,62 @@ async function pull(list, head) {
   else if (met) listeners.forEach((f) => f('devices'));
 }
 
+// ---------- фото и файлы ----------
+// Каждый файл шифруется отдельно и лежит в своей базе. На другие устройства скачивается, когда понадобится.
+let bdb, remote = {}; // remote: какие файлы уже есть в хранилище, путь -> sha
+const openBlobs = () => bdb ||= new Promise((ok, no) => { const r = indexedDB.open('life-files', 1); r.onupgradeneeded = () => r.result.createObjectStore('b'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const bx = async (mode, fn) => { const db = await openBlobs(); return new Promise((ok, no) => { const x = db.transaction('b', mode), out = fn(x.objectStore('b')); x.oncomplete = () => ok(out?.result); x.onerror = x.onabort = () => no(new Error('Не хватает места на устройстве')); }); };
+async function remember(list) { remote = Object.fromEntries(Object.entries(list).filter(([p]) => p.startsWith('f/'))); await putMeta('remote', remote); }
+export async function putBlob(bytes) {
+  const id = randomName(), path = `f/${id}`;
+  const data = await sealBytes(keys, bytes, path);
+  await bx('readwrite', (s) => { s.put({ data, up: false }, path); });
+  soon(1500);
+  return id;
+}
+const urls = new Map();
+export function blobUrl(id, mime) {
+  if (!urls.has(id)) {
+    const job = (async () => {
+      const path = `f/${id}`, on = await bx('readonly', (s) => s.get(path));
+      let data = on?.data?.length ? on.data : null;
+      if (!data) {
+        if (!remote[path]) { const head = await hub.head(); if (head) await remember((await hub.files(head)).files); }
+        if (!remote[path]) throw new Error('Файл ещё не дошёл с другого устройства');
+        data = await hub.bytes(remote[path]);
+        await bx('readwrite', (s) => { s.put({ data, up: true }, path); }).catch(() => {});
+      }
+      return URL.createObjectURL(new Blob([await unsealBytes(keys, data, path)], { type: mime }));
+    })();
+    urls.set(id, job); job.catch(() => urls.delete(id));
+  }
+  return urls.get(id);
+}
+// Удалённый файл исчезает из хранилища не сразу: пару минут его ещё можно вернуть
+export async function dropBlobs(ids) { if (ids.length) await putMeta('gone', [...(await getMeta('gone')) || [], ...ids.map((id) => ({ id, at: Date.now() }))]); }
+export const uploading = async () => { const [k, v] = await Promise.all([bx('readonly', (s) => s.getAllKeys()), bx('readonly', (s) => s.getAll())]); return k.filter((_, i) => !v[i].up); };
+async function pushBlobs() {
+  const used = new Set([...table('files').values()].map((f) => `f/${f.blob}`)), gone = (await getMeta('gone')) || [], ripe = gone.filter((g) => Date.now() - g.at > 120000), links = {};
+  for (const path of await uploading()) {
+    if (!used.has(path)) continue; // файл записан, а строка о нём ещё нет
+    say('sending', 'Отправляю файлы');
+    links[path] = await hub.upload((await bx('readonly', (s) => s.get(path))).data);
+    if (Object.keys(links).length >= 5) break;
+  }
+  const added = Object.keys(links);
+  for (const g of ripe) if (!used.has(`f/${g.id}`)) { await bx('readwrite', (s) => { s.delete(`f/${g.id}`); }); if (remote[`f/${g.id}`]) links[`f/${g.id}`] = null; }
+  if (Object.keys(links).length) {
+    const head = await hub.head(), now = await hub.files(head);
+    if (head !== conf.head) await pull(now.files, head);
+    const made = await hub.commit(head, now.tree, {}, Object.fromEntries(Object.entries(links).filter(([p, sha]) => sha || now.files[p])));
+    for (const path of added) await bx('readwrite', (s) => { const r = s.get(path); r.onsuccess = () => { if (r.result) s.put({ ...r.result, up: true }, path); }; });
+    conf = { ...conf, head: made }; await putMeta('conf', conf);
+    await remember({ ...now.files, ...Object.fromEntries(Object.entries(links).filter(([, sha]) => sha)) });
+    if (added.length) again = true;
+  }
+  if (ripe.length) await putMeta('gone', ((await getMeta('gone')) || []).filter((g) => !ripe.some((r) => r.id === g.id)));
+}
+
 // ---------- вход ----------
 async function load() {
   const paths = await tx('files', 'readonly', (s) => s.getAllKeys()), rows = await tx('files', 'readonly', (s) => s.getAll());
@@ -144,6 +202,7 @@ async function load() {
 async function start() {
   hub = github({ ...conf, token: await unseal(keys, conf.token, 'token') });
   await load();
+  remote = (await getMeta('remote')) || {};
   navigator.storage?.persist?.().catch(() => {});
 }
 // 'new' (настроить), 'locked' (нужен пароль) или 'open'
@@ -189,4 +248,4 @@ export const acceptInvite = async (code, password, remember) => connect({ ...(aw
 // Своё имя устройство придумывает один раз и держит у себя
 export async function device(name) { let me = await getMeta('device'); if (!me) { me = { id: `x${crypto.randomUUID().slice(0, 13)}`, name }; await putMeta('device', me); } return me; }
 export const pending = () => [...files.values()].some((x) => x.dirty);
-export async function forget() { const me = await getMeta('device'); if (me && table('devices').has(me.id)) { await write([{ table: 'devices', id: me.id, del: true }]); await Promise.race([sync(), new Promise((ok) => { setTimeout(ok, 5000); })]); } clearTimeout(timer); keys = hub = null; tabs?.postMessage('forget'); (await open()).close(); idb = null; await new Promise((ok) => { const r = indexedDB.deleteDatabase('life'); r.onsuccess = r.onerror = r.onblocked = ok; }); }
+export async function forget() { const me = await getMeta('device'); if (me && table('devices').has(me.id)) { await write([{ table: 'devices', id: me.id, del: true }]); await Promise.race([sync(), new Promise((ok) => { setTimeout(ok, 5000); })]); } clearTimeout(timer); keys = hub = null; tabs?.postMessage('forget'); (await open()).close(); idb = null; (await openBlobs()).close(); bdb = null; await new Promise((ok) => { const r = indexedDB.deleteDatabase('life-files'); r.onsuccess = r.onerror = r.onblocked = ok; }); await new Promise((ok) => { const r = indexedDB.deleteDatabase('life'); r.onsuccess = r.onerror = r.onblocked = ok; }); }

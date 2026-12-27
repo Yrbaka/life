@@ -36,6 +36,9 @@ export async function openVault(password, file) {
 const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 export const seal = async (keys, value, label) => b64(await box(keys.data, await pipe(enc.encode(JSON.stringify(value)), new CompressionStream('gzip')), label));
 export const unseal = async (keys, text, label) => JSON.parse(dec.decode(await pipe(await unbox(keys.data, unb64(text), label), new DecompressionStream('gzip'))));
+export const sealBytes = (keys, bytes, label) => box(keys.data, bytes, label);
+export const unsealBytes = (keys, bytes, label) => unbox(keys.data, bytes, label);
+export const randomName = () => [...random(16)].map((x) => x.toString(16).padStart(2, '0')).join('');
 export const fileName = async (keys, name) => [...new Uint8Array(await crypto.subtle.sign('HMAC', keys.names, enc.encode(name)))].slice(0, 16).map((x) => x.toString(16).padStart(2, '0')).join('');
 
 // Пароль, который не подобрать: 80 бит случайности, без похожих букв

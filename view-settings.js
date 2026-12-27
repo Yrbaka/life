@@ -5,6 +5,7 @@ import { SCALES, badge } from './ranks.js';
 import * as store from './store.js';
 import { copy } from './transfer.js';
 import { deviceList } from './devices.js';
+import { sceneSettings } from './scene.js';
 import { importFile, passwordAsk, showInvite } from './setup.js';
 
 const save = (data) => act(() => api('settings', 'PATCH', data));
@@ -62,12 +63,13 @@ export async function settingsView() {
         field('name', 'Как к тебе обращаться', { placeholder: 'Имя' }),
         h('div.f', h('label', { for: 's-start' }, 'Что открывать при запуске'), h('select', { id: 's-start', 'data-f': 'start', onchange: (e) => save({ start: e.target.value }) }, [['today', 'Сегодня'], ['calendar', 'Календарь'], ['areas', 'Направления'], ['habits', 'Привычки'], ['lists', 'Входящие']].map(([v, l]) => h('option', { value: v, selected: S.settings.start === v }, l)))),
         field('currency', 'Валюта в покупках'))),
+      section('Фон «Сегодня» и время года', null, sceneSettings()),
       section('Сколько времени обычно есть, часов', null, h('p.muted.small', { style: { marginBottom: '12px' } }, 'Подставляется, когда выбираешь силы на экране дня.'), h('div.three', hoursField('t_high', 'Много сил'), hoursField('t_normal', 'Обычно'), hoursField('t_low', 'Мало сил'))),
       section('Сон', null, h('div', { style: { maxWidth: '220px' } }, hoursField('sleep_goal', 'Сколько часов хочешь спать'))),
       section('Напоминания', null, check('n_events', 'События календаря'), check('n_deadlines', 'Сроки дел, накануне и в тот же день'), check('n_habits', 'Привычки, где указано время'), check('n_plan', 'Занятия плана, где указано время'), h('div', { style: { margin: '12px 0' } }, field('deadline_time', 'Во сколько напоминать о сроках', { type: 'time' })), permission(), h('p.muted.small', { style: { marginTop: '8px' } }, 'О незакрытых делах без времени LIFE не напоминает.'))),
     h('div',
       devices(),
       medals(),
-      section('Копия', null, h('p.muted', { style: { marginBottom: '14px' } }, 'Копия нужна на случай, если потеряешь пароль или доступ к GitHub. Она не зашифрована: храни её там, где никто не увидит.'),
+      section('Копия', null, h('p.muted', { style: { marginBottom: '14px' } }, 'Копия нужна на случай, если потеряешь пароль или доступ к GitHub. Она не зашифрована: храни её там, где никто не увидит. Фото и файлы в копию не входят, они есть в хранилище и на устройствах.'),
         h('div.row.wrap', btn('Сохранить копию', async () => { if (await ask('Сохранить копию?', 'В файле все записи открытым текстом.', 'Сохранить')) save_copy(); }, { ic: 'download' }), btn('Загрузить копию', () => importFile(() => S.refresh(), true), { kind: 'plain' }))))));
 }

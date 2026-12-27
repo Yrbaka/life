@@ -33,7 +33,7 @@ export function ladder(g) {
   const won = g.rank_now >= g.rank_to;
   const parts = tiers.filter((x) => x.at < g.rank_to).map((x) => {
     const full = tiers[tiers.indexOf(x) + 1]?.at ?? g.rank_to, end = Math.min(full, g.rank_to);
-    return h('span', { title: x.name, style: { '--c': x.color, flexGrow: (end - x.at) / (full - x.at) } }, h('i', { style: { width: `${Math.max(0, Math.min(1, (g.rank_now - x.at) / (end - x.at))) * 100}%` } }));
+    return h('span', { title: x.name, style: { '--c': g.scale === 'dota' ? tiers[now.tier].color : x.color, flexGrow: (end - x.at) / (full - x.at) } }, h('i', { style: { width: `${Math.max(0, Math.min(1, (g.rank_now - x.at) / (end - x.at))) * 100}%` } }));
   });
   const note = won ? `${num(g.rank_now)} ${unit}, цель достигнута` : `${num(g.rank_now)} ${unit}, ${next && next.at < g.rank_to ? `до ${next.name} ещё ${num(next.at - g.rank_now)}, ` : ''}до цели ${num(g.rank_to - g.rank_now)}`;
   return h('div.rank', badge(g.scale, g.rank_now), h('div.grow', h('div.rankhead', h('strong', now.name), !won && h('span.muted.small', to.name)), h('div.ladder', { role: 'img', 'aria-label': `Сейчас ${now.name}, цель ${to.name}` }, parts), h('p.muted.small.num', note)), !won && badge(g.scale, g.rank_to, { class: `${g.scale} aim` }));

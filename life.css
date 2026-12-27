@@ -248,3 +248,60 @@ dialog .chip { background: var(--press) } dialog .chip[aria-pressed=true] { back
 
 /* Список устройств */
 .devices { margin-top: 10px } .devices .li { gap: 10px } .devices .live { color: var(--rest) } .devices .live::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--rest); margin-right: 7px }
+
+/* На весь экран */
+main { max-width: none } .halves { grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)) } .cols { grid-template-columns: minmax(0, 1fr) minmax(300px, 30%); gap: 40px } .halves.wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)) }
+.halves > * { min-width: 0 } .halves.wide .sleepbox { grid-template-columns: 210px minmax(0, 1fr); gap: 20px 30px }
+@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); gap: 10px } }
+@media (max-width: 760px) { .halves.wide .sleepbox { grid-template-columns: minmax(0, 1fr) } }
+button.wide, .wide.main { width: 100%; text-align: left; display: block } button.li.wide { display: flex } button.li.wide:hover .grow, button.li.wide:hover .t { color: var(--accent) }
+
+/* Времена года чуть меняют оттенок всего приложения */
+[data-season=winter] { --bg: #141a25; --raised: #1c2432; --press: #283246; --line: #2b374b } [data-season=spring] { --bg: #1b1720; --raised: #251f2c; --press: #332b3d; --line: #382f43 }
+[data-season=summer] { --bg: #131c1d; --raised: #1b2728; --press: #263637; --line: #2a3c3d } [data-season=autumn] { --bg: #1d1815; --raised: #28211c; --press: #382e27; --line: #3e332b }
+[data-season=winter][data-theme=light] { --bg: #eff4fa; --raised: #fff; --press: #dfe8f3; --line: #d0dcea } [data-season=spring][data-theme=light] { --bg: #fbf3f6; --raised: #fff; --press: #f3e2e9; --line: #ead3dc }
+[data-season=summer][data-theme=light] { --bg: #f1f8f3; --raised: #fff; --press: #dfeee4; --line: #cde0d4 } [data-season=autumn][data-theme=light] { --bg: #fbf5ee; --raised: #fff; --press: #f1e4d5; --line: #e6d5c1 }
+#nav .brand { display: flex; align-items: center; gap: 6px; padding: 0 0 18px 12px; height: 62px } .brand img { width: 84px; height: 56px; flex: none }
+.hero .brand { display: none; font-size: 22px; font-weight: 750 }
+
+/* Фон «Сегодня» */
+#scene { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--bg) } #scene .pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background-size: cover; background-position: center }
+#scene::after { content: ''; position: absolute; inset: 0; background: var(--bg); opacity: var(--dim) }
+.scenic #nav { background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px) }
+.scenic .panel, .scenic .today .section, .scenic .hero { background: color-mix(in srgb, var(--bg) 74%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-radius: 20px; padding: 20px 24px }
+.scenic .today .hero { background: linear-gradient(to top, color-mix(in srgb, var(--bg) 78%, transparent), color-mix(in srgb, var(--bg) 40%, transparent) 55%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; min-height: clamp(210px, 34vh, 380px); display: flex; flex-direction: column; justify-content: flex-end; text-shadow: 0 1px 12px var(--bg), 0 0 3px var(--bg) } .scenic .hero .chip, .scenic .hero .btn { text-shadow: none } .scenic .hero .muted { color: var(--ink) } .scenic .hero .chip { background: color-mix(in srgb, var(--raised) 88%, transparent) } .scenic .hero .ib { color: var(--ink) }
+.scenic .cols { gap: 16px; margin-top: 16px } .scenic .today .section { margin-bottom: 16px } .scenic .panel { margin-top: 16px } .scenic .panel .setup { margin-top: 0 } .cols { margin-top: 26px }
+.today .sleep { margin-top: 0 }
+.fall { position: absolute; inset: 0 } .fall i { position: absolute; top: -4%; width: calc(9px * var(--s)); height: calc(9px * var(--s)); opacity: .85 }
+.fall.winter i { border-radius: 50%; background: #fff } .fall.spring i { border-radius: 90% 10%; background: #ffc9d9; width: calc(13px * var(--s)) } .fall.autumn i { border-radius: 80% 0; background: #ec8a35; width: calc(15px * var(--s)); height: calc(11px * var(--s)) } .fall.autumn i:nth-child(3n) { background: #cf4a2b } .fall.autumn i:nth-child(3n+1) { background: #f3b344 }
+.fall.summer i { border-radius: 50%; background: #fff6b0; box-shadow: 0 0 12px 3px #ffe97a; width: 5px; height: 5px }
+@media (prefers-reduced-motion: no-preference) { .fall i { animation: fall var(--t) linear var(--d) infinite } .fall.summer i { animation: glint calc(var(--t) / 2) ease-in-out var(--d) infinite alternate } @keyframes fall { to { transform: translate3d(var(--x), 110vh, 0) rotate(540deg) } } @keyframes glint { from { opacity: 0 } to { opacity: .9; transform: translate(var(--x), -40px) } } }
+@media (prefers-reduced-motion: reduce) { .fall { display: none } }
+.bgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px } .bgtile { position: relative; min-width: 0 } .bgtile > button:first-child { width: 100%; text-align: center; border-radius: 12px } .bgtile .thumb { width: 100%; height: 72px; border-radius: 12px } .bgtile [aria-pressed=true] .thumb { outline: 3px solid var(--accent); outline-offset: 2px } .bgtile small { display: block; margin-top: 6px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .bgtile > .ib { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; background: var(--shade); color: #fff } .bgtile > .ib .i { width: 15px; height: 15px }
+
+/* Таймер */
+.live[data-from] { color: var(--accent); font-weight: 650 } .ib.on { background: var(--accent); color: var(--on-accent) } .ib.on:hover { background: var(--accent); color: var(--on-accent) } .going { background: linear-gradient(to right, color-mix(in srgb, var(--accent) 16%, transparent), transparent 75%); border-radius: 10px }
+.worked { text-decoration: none } .worked.running { box-shadow: inset 0 0 0 2px var(--accent) }
+.sleepchart.work::after { display: none } .sleepchart.work i.full { background: var(--c-blue) } .sleepchart.work i.full span { color: #fff } .tiles + .sleepchart { margin-top: 10px }
+
+/* Фото и файлы */
+.thumb { display: grid; place-items: center; overflow: hidden; border-radius: 10px; background: var(--press); color: var(--soft); width: 100%; height: 100%; min-width: 0 } .thumb img, .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; min-width: 0; min-height: 0 } .thumb.doc small { font-size: 13px; text-transform: uppercase }
+.strip { display: flex; align-items: center; gap: 6px; margin: 6px 0 4px } .strip button { width: 64px; height: 48px; flex: none }
+.files { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px } .files button { min-width: 0; text-align: left } .files .thumb { height: 112px } .files .thumb.doc .i { width: 34px; height: 34px } .files .fn { display: block; margin-top: 6px; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .files button:hover .fn { color: var(--accent) }
+.photos { display: flex; flex-wrap: wrap; gap: 8px } .photos .cell, .addphoto { position: relative; width: 84px; height: 84px } .cell > button { position: absolute; top: 3px; right: 3px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: rgb(10 12 16 / .75); color: #fff } .cell .i { width: 15px; height: 15px } .addphoto { display: grid; place-content: center; justify-items: center; gap: 4px; border-radius: 10px; border: 1.5px dashed var(--soft); color: var(--soft) } .addphoto:hover { color: var(--ink) }
+dialog.photo { width: min(1200px, calc(100vw - 32px)); max-height: 94dvh } .stagebox { display: grid; place-items: center; min-height: 200px } .stagebox img, .stagebox video { max-width: 100%; max-height: 72dvh; border-radius: 10px; display: block }
+.folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px } .folder { display: grid; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--raised); text-decoration: none } .folder:hover { background: var(--press) } .folder .t { display: block; font-weight: 550 } .folder .i { width: 26px; height: 26px } .folder:hover .bar { background: var(--line) }
+.crumbs { color: var(--soft); margin-bottom: 8px } .dropzone { min-height: 60vh; border-radius: 18px } .dropzone.over { outline: 3px dashed var(--accent); outline-offset: 10px }
+
+/* Покупки */
+.buys { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 14px; margin-top: 8px } .buy { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: var(--raised) } .buy .main { margin-bottom: auto } .buy .t { display: block; font-weight: 550 } .buy .s { display: block; color: var(--soft); font-size: 14px } .buy .cover { position: relative; height: 170px } .buy .cover .more { position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: 8px; background: rgb(10 12 16 / .75); color: #fff; font-size: 14px }
+summary { cursor: pointer; padding: 6px 0 }
+
+/* Зал */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px } .cards.big { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)) } .card { padding: 16px 18px; border-radius: 16px; background: var(--raised); min-width: 0 } .cardlink { text-decoration: none } .cardlink h3 { font-size: 18px } .cardlink:hover { color: var(--accent) }
+.plotbox { position: relative; width: 100%; margin-top: 8px } .plotbox svg { display: block; font-family: inherit; touch-action: pan-y } .plottip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); padding: 5px 10px; border-radius: 8px; font-size: 14px; white-space: nowrap }
+.macros { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px } .macros > div { padding: 14px 18px; border-radius: 16px; background: var(--raised) } .macros b { font-size: 26px; font-weight: 600 } .macros .bar { margin: 8px 0 6px; height: 8px; border-radius: 4px } .macros .m-p .bar i { background: var(--c-blue) } .macros .m-f .bar i { background: var(--c-yellow) } .macros .m-c .bar i { background: var(--c-aqua) }
+@media (max-width: 760px) { .macros { grid-template-columns: repeat(2, minmax(0, 1fr)) } .macros > div { padding: 12px 14px } .hero .brand { display: flex; align-items: center; justify-content: space-between; height: 44px; margin-bottom: 4px } .hero .brand img { height: 52px; width: 78px } .scenic main { padding-inline: 10px } .scenic .panel, .scenic .today .section, .scenic .hero { padding: 16px 14px; border-radius: 18px } .files { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px } .files .thumb { height: 92px } .scenic #nav { background: color-mix(in srgb, var(--bg) 92%, transparent) } }
+
+@media (max-width: 760px) { #nav .brand { display: none } .li .of { display: none } .scenic .hero .brand { margin-bottom: auto } .today .li { gap: 9px } .today .li .ib { width: 34px } }
+@media (max-width: 760px) { .scenic .today .hero { min-height: 310px } }

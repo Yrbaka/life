@@ -1,12 +1,14 @@
 // Приватный репозиторий как почтовый ящик для зашифрованных файлов. Содержимое GitHub прочитать не может.
+import { b64, unb64 } from './crypto.js';
+
 const API = 'https://api.github.com';
 export class RemoteError extends Error { constructor(text, code) { super(text); this.code = code; } }
 
 export function github({ owner, repo, token }) {
-  async function call(path, method = 'GET', body) {
+  async function call(path, method = 'GET', body, wait = 30000) {
     let res;
     try {
-      res = await fetch(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${path}`, { method, cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout?.(30000),
+      res = await fetch(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${path}`, { method, cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout?.(wait),
         headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
     } catch { throw new RemoteError('Нет интернета', 'offline'); }
     if (res.ok) return res.status === 204 ? null : res.json();
@@ -19,7 +21,8 @@ export function github({ owner, repo, token }) {
     throw new RemoteError(`GitHub ответил ошибкой ${res.status}`, 'offline');
   }
   let branch = null;
-  const readBlob = async (sha) => { const b = await call(`/git/blobs/${sha}`); return new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g, '')), (c) => c.charCodeAt(0))); };
+  const readBytes = async (sha, wait) => unb64((await call(`/git/blobs/${sha}`, 'GET', null, wait)).content);
+  const readBlob = async (sha) => new TextDecoder().decode(await readBytes(sha));
   return {
     call,
     async check() { const r = await call(''); branch = r.default_branch; return { isPrivate: r.private === true, canWrite: r.permissions?.push !== false }; },
@@ -33,10 +36,12 @@ export function github({ owner, repo, token }) {
       return { tree: tree.sha, files: Object.fromEntries(list.tree.filter((x) => x.type === 'blob').map((x) => [x.path, x.sha])) };
     },
     read: readBlob,
+    bytes: (sha) => readBytes(sha, 180000),
+    async upload(bytes) { return (await call('/git/blobs', 'POST', { content: b64(bytes), encoding: 'base64' }, 300000)).sha; },
     async firstFile(path, text) { await call(`/contents/${path}`, 'PUT', { message: 'LIFE', content: btoa(text) }); },
     // Один коммит на все изменённые файлы. Если кто-то успел раньше, GitHub ответит конфликтом и ничего не затрёт.
-    async commit(parent, tree, files) {
-      const next = await call('/git/trees', 'POST', { base_tree: tree, tree: Object.entries(files).map(([path, content]) => ({ path, mode: '100644', type: 'blob', content })) });
+    async commit(parent, tree, files, links = {}) {
+      const next = await call('/git/trees', 'POST', { base_tree: tree, tree: Object.entries(files).map(([path, content]) => ({ path, mode: '100644', type: 'blob', content })).concat(Object.entries(links).map(([path, sha]) => ({ path, mode: '100644', type: 'blob', sha }))) });
       const made = await call('/git/commits', 'POST', { message: 'LIFE', tree: next.sha, parents: [parent] });
       await call(`/git/refs/heads/${encodeURIComponent(branch)}`, 'PATCH', { sha: made.sha, force: false });
       return made.sha;

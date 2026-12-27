@@ -1,6 +1,6 @@
 // То, что раньше делал сервер: проверка полей, повторы событий, план дня, история, напоминания.
 // Адреса запросов прежние, поэтому экраны не заметили переезда.
-import { table, write, newId } from './store.js';
+import { table, write, newId, dropBlobs } from './store.js';
 
 const fail = (text) => { throw new Error(text); };
 // ---------- проверка полей ----------
@@ -25,14 +25,21 @@ const TABLES = {
   projects: { area_id: [null, ref], goal_id: [null, ref], title: ['', title], description: ['', text(5000)], status: ['active', status] },
   steps: { goal_id: [null, ref], project_id: [null, ref], title: ['', title], done: [0, flag] },
   tasks: { area_id: [null, ref], goal_id: [null, ref], title: ['', title], note: ['', text(5000)], due_date: [null, day()], inbox: [0, flag], done: [0, flag], created: [null, day()] },
-  plan_items: { rest: [0, flag], date: [null, day()], area_id: [null, ref], activity_id: [null, ref], goal_id: [null, ref], task_id: [null, ref], event_id: [null, ref], title: ['', title], minutes: [30, minutes], at: [null, clock], done: [0, flag], sort: [0, integer(0, 9999)] },
-  purchases: { title: ['', title], category: ['', text(100)], url: ['', text(2000)], price: [null, number], priority: [2, integer(1, 3)], status: ['planned', choice('planned', 'ordered', 'received')], note: ['', text(5000)] },
+  plan_items: { rest: [0, flag], date: [null, day()], area_id: [null, ref], activity_id: [null, ref], goal_id: [null, ref], task_id: [null, ref], event_id: [null, ref], title: ['', title], minutes: [30, minutes], spent: [0, integer(0, 864000)], started: [null, integer(0, 2 ** 53, true)], at: [null, clock], done: [0, flag], sort: [0, integer(0, 9999)] },
+  purchases: { title: ['', title], category: ['', text(100)], url: ['', text(2000)], price: [null, number], priority: [2, integer(1, 3)], status: ['planned', choice('planned', 'ordered', 'received')], bought: [null, day()], note: ['', text(5000)] },
   events: { rest: [0, flag], title: ['', title], area_id: [null, ref], date: [null, day(false)], start: [null, clock], end: [null, clock], minutes: [null, integer(0, 1440, true)], in_plan: [1, flag], repeat: ['none', choice('none', 'daily', 'weekly', 'biweekly', 'monthly', 'yearly')], weekdays: ['', weekdays], until: [null, day()], remind: [null, integer(0, 10080, true)], note: ['', text(5000)] },
   event_skips: { event_id: [null, ref], date: [null, day(false)] },
   habits: { title: ['', title], area_id: [null, ref], period: ['daily', choice('daily', 'week', 'days')], target: [3, integer(1, 7)], weekdays: ['', weekdays], remind_at: [null, clock], minutes: [null, integer(0, 1440, true)], auto: [0, flag], archived: [0, flag] },
   materials: { area_id: [null, ref], title: ['', title], kind: ['link', choice('book', 'video', 'link', 'notes')], url: ['', text(2000)] },
   notes: { area_id: [null, ref], text: ['', text(20000, true)], created: [null, day()] },
   metrics: { area_id: [null, ref], title: ['', title], unit: ['', text(30)], target: [null, number] },
+  folders: { area_id: [null, ref], parent_id: [null, ref], title: ['', title], note: ['', text(20000)], progress: [0, integer(0, 100)], sort: [0, integer(0, 9999)] },
+  // Фото и файлы: сами байты лежат отдельно, здесь только подпись и к чему прикреплено
+  files: { owner: ['folder', choice('folder', 'tasks', 'purchases', 'bg')], owner_id: [null, ref], name: ['', text(200)], mime: ['', text(100)], size: [0, integer(0, 2 ** 40)], blob: ['', text(64)] },
+  lifts: { title: ['', title], sort: [0, integer(0, 9999)], archived: [0, flag] },
+  sets: { lift_id: [null, ref], date: [null, day(false)], weight: [0, number], reps: [1, integer(1, 1000)], times: [1, integer(1, 50)] },
+  foods: { title: ['', title], kcal: [0, number], p: [0, number], f: [0, number], c: [0, number], grams: [100, integer(1, 5000)] },
+  meals: { date: [null, day(false)], title: ['', title], grams: [100, integer(1, 5000)], kcal: [0, number], p: [0, number], f: [0, number], c: [0, number] },
   metric_logs: { metric_id: [null, ref], date: [null, day(false)], value: [null, number] },
 };
 // Служебные таблицы: снаружи напрямую не меняются
@@ -40,11 +47,12 @@ const INNER = { goal_log: { goal_id: [null], date: [null], old: [0], new: [0] },
 export const ALL_TABLES = [...Object.keys(TABLES), ...Object.keys(INNER)];
 // Что происходит с записью, когда удаляют ту, на которую она ссылается
 const LINKS = {
-  areas: [['activities', 'area_id', 1], ['materials', 'area_id', 1], ['notes', 'area_id', 1], ['metrics', 'area_id', 1], ['goals', 'area_id'], ['projects', 'area_id'], ['tasks', 'area_id'], ['plan_items', 'area_id'], ['events', 'area_id'], ['habits', 'area_id']],
+  areas: [['folders', 'area_id', 1], ['activities', 'area_id', 1], ['materials', 'area_id', 1], ['notes', 'area_id', 1], ['metrics', 'area_id', 1], ['goals', 'area_id'], ['projects', 'area_id'], ['tasks', 'area_id'], ['plan_items', 'area_id'], ['events', 'area_id'], ['habits', 'area_id']],
   goals: [['goal_log', 'goal_id', 1], ['rank_log', 'goal_id', 1], ['steps', 'goal_id', 1], ['projects', 'goal_id'], ['tasks', 'goal_id'], ['plan_items', 'goal_id']],
-  projects: [['steps', 'project_id', 1]], events: [['event_skips', 'event_id', 1], ['plan_items', 'event_id']], tasks: [['plan_items', 'task_id']], activities: [['plan_items', 'activity_id']], metrics: [['metric_logs', 'metric_id', 1]],
+  projects: [['steps', 'project_id', 1]], events: [['event_skips', 'event_id', 1], ['plan_items', 'event_id']], tasks: [['plan_items', 'task_id']], activities: [['plan_items', 'activity_id']], metrics: [['metric_logs', 'metric_id', 1]], folders: [['folders', 'parent_id', 1]], lifts: [['sets', 'lift_id', 1]],
 };
-export const DEFAULTS = { name: '', theme: 'dark', accent: 'energy', start: 'today', currency: '₴', n_events: '1', n_deadlines: '1', n_habits: '1', n_plan: '1', deadline_time: '10:00', t_high: '480', t_normal: '300', t_low: '150', sleep_goal: '480' };
+export const DEFAULTS = { name: '', theme: 'dark', accent: 'energy', start: 'today', currency: '₴', n_events: '1', n_deadlines: '1', n_habits: '1', n_plan: '1', deadline_time: '10:00', t_high: '480', t_normal: '300', t_low: '150', sleep_goal: '480', season: 'auto', bg: 'season', bg_dim: '25',
+  b_sex: 'm', b_age: '', b_height: '', b_weight: '', b_active: '1.55', b_goal: 'keep', b_kcal: '', b_p: '', b_f: '', b_c: '' };
 
 // ---------- даты ----------
 const p2 = (n) => String(n).padStart(2, '0');
@@ -77,6 +85,17 @@ const ORDER = {
 const list = (name, fit = () => true) => rows(name).filter(fit).sort(ORDER[name] || ((a, b) => a.id - b.id));
 const settings = () => Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, table('settings').get(k)?.value ?? v]));
 
+// Сколько занятие заняло на самом деле: по таймеру, а если его не включали, то по плану, когда стоит галочка
+export const ticking = (p) => (p.spent || 0) + (p.started ? Math.max(0, (Date.now() - p.started) / 1000) : 0);
+export const worked = (p) => { const s = ticking(p); return s >= 30 ? Math.max(1, Math.round(s / 60)) : p.done ? p.minutes : 0; };
+// Всё сделанное: пункты плана и привычки со временем
+function doneLog() {
+  const habits = new Map(rows('habits').map((x) => [x.id, x]));
+  return [...rows('plan_items').filter((p) => p.date && (p.done || worked(p))).map((p) => ({ area_id: p.area_id, date: p.date, title: p.title, minutes: worked(p), rest: p.rest, done: p.done })),
+    ...logs().filter((l) => l.minutes != null && habits.has(l.habit_id)).map((l) => ({ area_id: habits.get(l.habit_id).area_id, date: l.date, title: habits.get(l.habit_id).title, minutes: l.minutes, rest: 0, done: 1 }))];
+}
+const resting = (p) => !!(p.rest || row('areas', p.area_id)?.is_rest);
+
 // ---------- правила ----------
 function occurs(ev, d) {
   if (d < ev.date || (ev.until && d > ev.until)) return false;
@@ -102,9 +121,10 @@ function eventsBetween(from, to) {
   for (let d = from; d <= to; d = add(d, 1)) for (const e of evs) if (!skip.has(`${e.id}_${d}`) && occurs(e, d)) out.push({ ...e, on: d });
   return out.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0) || ((a.start || '') < (b.start || '') ? -1 : (a.start || '') > (b.start || '') ? 1 : 0));
 }
+const markEvent = (ev, d, done) => ({ table: 'plan_items', id: newId(), set: { ...BLANK.plan_items, date: d, area_id: ev.area_id, event_id: ev.id, title: ev.title, minutes: eventMinutes(ev), at: ev.start, rest: ev.rest, done } });
 function withDone(events, items) {
-  const marks = new Set(items.filter((i) => i.event_id).map((i) => `${i.event_id}_${i.date}`));
-  const evs = events.map((e) => ({ ...e, length: eventMinutes(e), done: marks.has(`${e.id}_${e.on}`) })), shown = new Set(evs.map((e) => `${e.id}_${e.on}`));
+  const marks = new Map(items.filter((i) => i.event_id).map((i) => [`${i.event_id}_${i.date}`, i]));
+  const evs = events.map((e) => { const i = marks.get(`${e.id}_${e.on}`); return { ...e, length: eventMinutes(e), done: !!i?.done, ...(i && (i.spent || i.started) && { spent: i.spent, started: i.started, item_id: i.id }) }; }), shown = new Set(evs.map((e) => `${e.id}_${e.on}`));
   return [evs, items.filter((i) => !shown.has(`${i.event_id}_${i.date}`))];
 }
 function dueHabits(d) {
@@ -151,8 +171,10 @@ async function create(name, raw) {
   if (name === 'goals' && data.scale in RANK_FLOOR) data.progress = rankProgress(data);
   if ('created' in TABLES[name] && !data.created) data.created = today();
   if (raw.id && name === 'plan_items' && raw.event_id) data.event_id = raw.event_id;
+  if (name === 'purchases' && data.status === 'received' && !data.bought) data.bought = today();
   await write([{ table: name, id, set: { ...BLANK[name], ...data } }]);
   const made = row(name, id);
+  if (raw._files) await write(raw._files.map(({ id: f, ...set }) => ({ table: 'files', id: f, set }))); // вернули удалённое вместе с фото
   if (name === 'plan_items' && made.done) await autoHabits(made.area_id, made.date);
   return made;
 }
@@ -167,6 +189,8 @@ async function update(name, id, raw) {
       if ((data.progress ?? before.progress) !== before.progress) more.push({ table: 'goal_log', id: newId(), set: { goal_id: id, date: today(), old: before.progress, new: data.progress } });
     }
   }
+  if (name === 'purchases' && 'status' in data && data.status !== before.status) data.bought = data.status === 'received' ? today() : null;
+  if (name === 'plan_items' && data.done && before.started) { data.spent = Math.round(ticking(before)); data.started = null; }
   // Дело, добавленное в план, закрывается вместе с пунктом плана
   if (name === 'plan_items' && 'done' in data && before.task_id && row('tasks', before.task_id)) more.push({ table: 'tasks', id: before.task_id, set: { done: data.done } });
   // Отметка «сделано» едет вместе с перенесённым событием
@@ -179,28 +203,29 @@ async function update(name, id, raw) {
   return row(name, id);
 }
 async function remove(name, id) {
-  const old = row(name, id) || fail('Не найдено'), change = [];
+  const old = row(name, id) || fail('Не найдено'), change = [], files = [];
   const drop = (t, i) => {
     change.push({ table: t, id: i, del: true });
     if (t === 'habits') for (const l of logs()) if (l.habit_id === i) change.push({ table: 'habit_logs', id: `${i}_${l.date}`, del: true });
+    if (['folders', 'tasks', 'purchases'].includes(t)) for (const f of rows('files')) if (f.owner_id === i && f.owner === (t === 'folders' ? 'folder' : t)) drop('files', f.id);
+    if (t === 'files') files.push(row('files', i));
     for (const [other, field, cascade] of LINKS[t] || []) for (const r of rows(other)) if (r[field] === i) { if (cascade) drop(other, r.id); else change.push({ table: other, id: r.id, set: { [field]: null } }); }
   };
   drop(name, id);
   await write(change);
   if (name === 'plan_items' && old.done) await autoHabits(old.area_id, old.date);
-  return old;
+  await dropBlobs(files.map((f) => f.blob));
+  return files.length && name !== 'files' ? { ...old, _files: files } : old;
 }
 
 // ---------- история ----------
 function stats(q) {
   const from = day(false)(q.from), to = day(false)(q.to), area = q.area ? Number(q.area) : null, areas = new Map(rows('areas').map((a) => [a.id, a]));
-  const habits = new Map(rows('habits').map((x) => [x.id, x]));
-  const log = [...rows('plan_items').filter((p) => p.done && p.date).map((p) => ({ area_id: p.area_id, date: p.date, title: p.title, minutes: p.minutes, rest: p.rest })),
-    ...logs().filter((l) => l.minutes != null && habits.has(l.habit_id)).map((l) => ({ area_id: habits.get(l.habit_id).area_id, date: l.date, title: habits.get(l.habit_id).title, minutes: l.minutes, rest: 0 }))];
-  const resting = (p) => !!(p.rest || areas.get(p.area_id)?.is_rest), mine = log.filter((p) => !area || p.area_id === area), span = mine.filter((p) => within(p.date, from, to));
-  const group = (key) => [...groupBy(span, (p) => p[key])].map(([k, l]) => ({ [key]: k, minutes: sum(l), count: l.length })).sort((a, b) => b.minutes - a.minutes);
+  const log = doneLog();
+  const mine = log.filter((p) => !area || p.area_id === area), span = mine.filter((p) => within(p.date, from, to));
+  const group = (key) => [...groupBy(span, (p) => p[key])].map(([k, l]) => ({ [key]: k, minutes: sum(l), count: l.filter((p) => p.done).length })).sort((a, b) => b.minutes - a.minutes);
   const last = monday(to < today() ? to : from > today() ? from : today());
-  const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map((i) => { const start = add(last, -7 * i), l = mine.filter((p) => within(p.date, start, add(start, 6))); return { minutes: sum(l), count: l.length, start }; });
+  const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map((i) => { const start = add(last, -7 * i), l = mine.filter((p) => within(p.date, start, add(start, 6))); return { minutes: sum(l), count: l.filter((p) => p.done).length, start }; });
   const all = log.filter((p) => within(p.date, from, to)), rested = all.filter(resting), dayRows = [...table('days')].map(([k, v]) => ({ ...v, date: `${String(k).slice(0, 4)}-${String(k).slice(4, 6)}-${String(k).slice(6)}` })).filter((d) => within(d.date, from, to));
   const split = { total: 0, work: 0, rest: 0, open: 0, days: 0 };
   for (const d of dayRows) if (d.free_minutes > 0) {
@@ -209,7 +234,7 @@ function stats(q) {
   }
   split.total = split.work + split.rest + split.open;
   const gl = rows('goal_log').filter((l) => within(l.date, from, to)), rl = rows('rank_log').filter((l) => within(l.date, from, to));
-  const goals = list('goals', (g) => g.status !== 'paused' && (!area || g.area_id === area)).map((g) => { const r = rl.filter((l) => l.goal_id === g.id); return { ...g, delta: sum(gl.filter((l) => l.goal_id === g.id), (l) => l.new - l.old), rank_from: r[0]?.old ?? null, rank_till: r.at(-1)?.new ?? null, minutes: sum(rows('plan_items').filter((p) => p.goal_id === g.id && p.done && within(p.date, from, to))) }; }).sort((a, b) => b.delta - a.delta || b.minutes - a.minutes);
+  const goals = list('goals', (g) => g.status !== 'paused' && (!area || g.area_id === area)).map((g) => { const r = rl.filter((l) => l.goal_id === g.id); return { ...g, delta: sum(gl.filter((l) => l.goal_id === g.id), (l) => l.new - l.old), rank_from: r[0]?.old ?? null, rank_till: r.at(-1)?.new ?? null, minutes: sum(rows('plan_items').filter((p) => p.goal_id === g.id && within(p.date, from, to)), worked) }; }).sort((a, b) => b.delta - a.delta || b.minutes - a.minutes);
   const idle = [...areas.values()].filter((a) => !a.hidden).map((a) => ({ id: a.id, last: log.filter((p) => p.area_id === a.id).reduce((m, p) => (p.date > m ? p.date : m), '') })).filter((a) => a.last && a.last < add(today(), -14)).sort((a, b) => (a.last < b.last ? -1 : 1));
   const hl = logs();
   return { habits: list('habits', (x) => !x.archived && (!area || x.area_id === area)).map((x) => { const l = hl.filter((y) => y.habit_id === x.id); return { ...x, count: l.filter((y) => within(y.date, from, to)).length, total: l.length }; }),
@@ -219,7 +244,7 @@ function areaPage(id) {
   const area = row('areas', id) || fail('Не найдено'), habits = new Map(rows('habits').filter((x) => x.area_id === id).map((x) => [x.id, x]));
   const mine = Object.fromEntries(['activities', 'goals', 'projects', 'tasks', 'habits', 'materials', 'notes', 'metrics'].map((t) => [t, list(t, (x) => x.area_id === id)]));
   for (const m of mine.metrics) m.logs = list('metric_logs', (l) => l.metric_id === m.id);
-  const history = [...rows('plan_items').filter((p) => p.done && p.date && p.area_id === id).map((p) => ({ area_id: id, date: p.date, title: p.title, minutes: p.minutes, rest: p.rest })), ...logs().filter((l) => l.minutes != null && habits.has(l.habit_id)).map((l) => ({ area_id: id, date: l.date, title: habits.get(l.habit_id).title, minutes: l.minutes, rest: 0 }))].sort((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1 : 0)).slice(0, 15);
+  const history = [...rows('plan_items').filter((p) => p.done && p.date && p.area_id === id).map((p) => ({ area_id: id, date: p.date, title: p.title, minutes: worked(p), rest: p.rest })), ...logs().filter((l) => l.minutes != null && habits.has(l.habit_id)).map((l) => ({ area_id: id, date: l.date, title: habits.get(l.habit_id).title, minutes: l.minutes, rest: 0 }))].sort((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1 : 0)).slice(0, 15);
   return { area, history, ...mine };
 }
 function reminders(d) {
@@ -245,14 +270,14 @@ export async function handle(path, method = 'GET', body = {}) {
       if (GET) return list(a, (r) => Object.entries(q).every(([k, v]) => !(k in TABLES[a]) || (v === 'null' ? r[k] == null : String(r[k]) === v)));
       return method === 'POST' ? create(a, body) : method === 'PATCH' ? update(a, Number(b), body) : remove(a, Number(b));
     }
-    case 'boot': return { settings: settings(), areas: list('areas'), medals: Object.fromEntries([...table('medals')].map(([n, v]) => [n, v.png])) };
+    case 'boot': return { settings: settings(), areas: list('areas'), medals: Object.fromEntries([...table('medals')].map(([n, v]) => [n, v.png])), bgs: rows('files').filter((f) => f.owner === 'bg') };
     case 'settings': {
-      const change = Object.entries(body).filter(([k]) => k in DEFAULTS).map(([k, v]) => ({ table: 'settings', id: k, set: { value: k === 'deadline_time' ? clock(v) || DEFAULTS[k] : k.startsWith('t_') || k === 'sleep_goal' ? String(integer(0, 960)(v)) : text(60)(v) } }));
+      const change = Object.entries(body).filter(([k]) => k in DEFAULTS).map(([k, v]) => ({ table: 'settings', id: k, set: { value: k === 'deadline_time' ? clock(v) || DEFAULTS[k] : k.startsWith('t_') || k === 'sleep_goal' || k === 'bg_dim' ? String(integer(0, 960)(v)) : text(60)(v) } }));
       await write(change); return settings();
     }
     case 'day': {
       const d = date(a);
-      if (b === 'clear') { const gone = list('plan_items', (p) => p.date === d && !p.done); if (gone.length) await write(gone.map((p) => ({ table: 'plan_items', id: p.id, del: true }))); return gone; }
+      if (b === 'clear') { const gone = list('plan_items', (p) => p.date === d && !p.done && !p.event_id && !worked(p)); if (gone.length) await write(gone.map((p) => ({ table: 'plan_items', id: p.id, del: true }))); return gone; }
       if (!GET) {
         const rules = { energy: (v) => v && choice('high', 'normal', 'low')(v), free_minutes: integer(0, 1440, true), rest_day: flag, note: text(5000) };
         await write([{ table: 'days', id: dayKey(d), set: Object.fromEntries(Object.entries(body).filter(([k]) => k in rules).map(([k, v]) => [k, rules[k](v)])) }]);
@@ -261,12 +286,27 @@ export async function handle(path, method = 'GET', body = {}) {
       const [events, items] = withDone(eventsBetween(d, d), list('plan_items', (p) => p.date === d)), prev = [...table('sleep').keys()].filter((k) => k < d).sort().at(-1);
       return { day: days(d), items, events, habits: dueHabits(d), sleep: sleepRow(d), last_sleep: prev ? { bed: sleepRow(prev).bed, wake: sleepRow(prev).wake } : null, deadlines: rows('tasks').filter((t) => t.due_date === d && !t.done) };
     }
-    case 'leftovers': { const d = date(a), from = add(d, -14); return rows('plan_items').filter((p) => !p.done && (p.date == null || (p.date < d && p.date >= from))).sort((x, y) => (x.date != null) - (y.date != null) || (x.date === y.date ? 0 : x.date > y.date ? -1 : 1) || y.id - x.id).slice(0, 20); }
+    case 'leftovers': { const d = date(a), from = add(d, -14); return rows('plan_items').filter((p) => !p.done && !p.event_id && (p.date == null || (p.date < d && p.date >= from))).sort((x, y) => (x.date != null) - (y.date != null) || (x.date === y.date ? 0 : x.date > y.date ? -1 : 1) || y.id - x.id).slice(0, 20); }
     case 'event-done': {
-      const ev = row('events', a) || fail('Не найдено'), d = date(b), change = rows('plan_items').filter((p) => p.event_id === ev.id && p.date === d).map((p) => ({ table: 'plan_items', id: p.id, del: true }));
-      if (body.done) change.push({ table: 'plan_items', id: newId(), set: { ...BLANK.plan_items, date: d, area_id: ev.area_id, event_id: ev.id, title: ev.title, minutes: eventMinutes(ev), at: ev.start, rest: ev.rest, done: 1 } });
-      if (change.length) await write(change);
+      const ev = row('events', a) || fail('Не найдено'), d = date(b), mark = rows('plan_items').filter((p) => p.event_id === ev.id && p.date === d);
+      const timed = mark.find((p) => ticking(p) >= 30);
+      if (timed) await update('plan_items', timed.id, { done: body.done ? 1 : 0 }); // время с таймера не теряется
+      else { const change = mark.map((p) => ({ table: 'plan_items', id: p.id, del: true })); if (body.done) change.push(markEvent(ev, d, 1)); if (change.length) await write(change); }
       await autoHabits(ev.area_id, d); return { ok: true };
+    }
+    // Таймер: идёт только один, запуск следующего останавливает прежний
+    case 'timer': {
+      const now = Date.now(), stop = rows('plan_items').filter((p) => p.started), change = stop.map((p) => ({ table: 'plan_items', id: p.id, set: { spent: Math.round(ticking(p)), started: null } }));
+      let id = Number(a);
+      if (body.event) { const ev = row('events', body.event) || fail('Не найдено'), d = date(body.date), mark = rows('plan_items').find((p) => p.event_id === ev.id && p.date === d); if (mark) id = mark.id; else { const m = markEvent(ev, d, 0); await write([m]); id = m.id; } }
+      if (body.on) { const p = row('plan_items', id) || fail('Не найдено'); change.push({ table: 'plan_items', id, set: { spent: Math.round(ticking(p)), started: now } }); }
+      if (change.length) await write(change);
+      return row('plan_items', id);
+    }
+    case 'work': {
+      const from = date(q.from), to = date(q.to), out = {};
+      for (const p of doneLog()) if (within(p.date, from, to) && !resting(p) && p.minutes) out[p.date] = (out[p.date] || 0) + p.minutes;
+      return out;
     }
     case 'calendar': {
       const [events, items] = withDone(eventsBetween(date(q.from), date(q.to)), list('plan_items', (p) => within(p.date, q.from, q.to)));

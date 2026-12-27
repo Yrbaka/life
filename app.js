@@ -6,6 +6,7 @@ import { isEmpty } from './transfer.js';
 import { startDevices } from './devices.js';
 import { setupView, unlockView, welcomeView } from './setup.js';
 import { quickAdd } from './forms.js';
+import { brand, drawScene } from './scene.js';
 import { todayView } from './view-today.js';
 import { calendarView } from './view-calendar.js';
 import { areasView, areaView } from './view-areas.js';
@@ -14,20 +15,23 @@ import { habitsView } from './view-habits.js';
 import { listsView } from './view-lists.js';
 import { historyView } from './view-history.js';
 import { settingsView } from './view-settings.js';
+import { folderView } from './view-folder.js';
+import { gymView } from './view-gym.js';
 
-const VIEWS = { today: todayView, calendar: calendarView, areas: areasView, area: areaView, goals: goalsView, habits: habitsView, lists: listsView, history: historyView, settings: settingsView };
+const VIEWS = { today: todayView, calendar: calendarView, areas: areasView, area: areaView, goals: goalsView, habits: habitsView, lists: listsView, history: historyView, settings: settingsView, folder: folderView, gym: gymView };
 // путь, подпись, иконка, есть ли в нижней панели телефона
-const NAV = [['today', 'Сегодня', 'sun', 1], ['calendar', 'Календарь', 'calendar-days', 1], ['habits', 'Привычки', 'repeat', 1], ['areas', 'Направления', 'layers'], ['goals', 'Цели', 'target'], ['lists', 'Входящие', 'inbox'], ['history', 'История', 'chart-column'], ['settings', 'Настройки', 'settings']];
+const NAV = [['today', 'Сегодня', 'sun', 1], ['calendar', 'Календарь', 'calendar-days', 1], ['habits', 'Привычки', 'repeat', 1], ['areas', 'Направления', 'layers'], ['goals', 'Цели', 'target'], ['gym', 'Зал', 'dumbbell'], ['lists', 'Входящие', 'inbox'], ['history', 'История', 'chart-column'], ['settings', 'Настройки', 'settings']];
+const HOME = { area: 'areas', folder: 'areas' }; // экран -> раздел, к которому он относится
 const main = document.getElementById('main'), nav = document.getElementById('nav');
 let turn = 0, sliding = false;
 
 function drawNav(section, inbox) {
-  const link = ([path, label, ic, phone]) => h('a', { href: `#/${path}`, class: phone ? '' : 'side', 'aria-current': section === path || (section === 'area' && path === 'areas') ? 'page' : null }, icon(ic), h('span', label), path === 'lists' && inbox > 0 && h('span.count.num', inbox));
+  const link = ([path, label, ic, phone]) => h('a', { href: `#/${path}`, class: phone ? '' : 'side', 'aria-current': (HOME[section] || section) === path ? 'page' : null }, icon(ic), h('span', label), path === 'lists' && inbox > 0 && h('span.count.num', inbox));
   const add = h('button.btn.primary.add', { type: 'button', 'aria-label': 'Добавить', onclick: () => quickAdd() }, icon('plus'), h('span', 'Добавить'));
-  const more = h('button.more', { type: 'button', style: { color: NAV.slice(3).some((n) => n[0] === section) || section === 'area' ? 'var(--ink)' : null }, onclick: () => menu('Разделы', NAV.slice(3).map(([p, label, ic]) => ({ ic, label, run: () => { location.hash = `#/${p}`; } }))) }, icon('menu'), h('span', 'Ещё'));
+  const more = h('button.more', { type: 'button', style: { color: NAV.slice(3).some((n) => n[0] === (HOME[section] || section)) ? 'var(--ink)' : null }, onclick: () => menu('Разделы', NAV.slice(3).map(([p, label, ic]) => ({ ic, label, run: () => { location.hash = `#/${p}`; } }))) }, icon('menu'), h('span', 'Ещё'));
   const dot = h('button.cloud', { type: 'button', onclick: () => { sync(); location.hash = '#/settings'; } }, h('i'), h('span'));
   const phone = matchMedia('(max-width: 760px)').matches;
-  nav.replaceChildren(h('div.brand', 'LIFE'), ...(phone ? [link(NAV[0]), link(NAV[1]), add, link(NAV[2]), more] : [add, ...NAV.map(link), dot]));
+  nav.replaceChildren(brand(), ...(phone ? [link(NAV[0]), link(NAV[1]), add, link(NAV[2]), more] : [add, ...NAV.map(link), dot]));
   drawStatus();
 }
 
@@ -47,9 +51,8 @@ async function render(moved = false) {
   const [name = '', ...args] = location.hash.replace(/^#\/?/, '').split('/');
   try {
     const boot = await api('boot');
-    Object.assign(S, { settings: boot.settings, areas: boot.areas, medals: boot.medals });
+    Object.assign(S, { settings: boot.settings, areas: boot.areas, medals: boot.medals, bgs: boot.bgs });
     document.documentElement.dataset.theme = S.settings.theme === 'light' ? 'light' : 'dark';
-    document.querySelector('meta[name=theme-color]').content = S.settings.theme === 'light' ? '#f3f5f8' : '#171a21';
     const section = VIEWS[name] ? name : VIEWS[S.settings.start] ? S.settings.start : 'today';
     if (S.settings.accent !== 'energy') document.documentElement.dataset.accent = S.settings.accent;
     else if (section !== 'today') document.documentElement.dataset.accent = (await api(`day/${today()}`)).day.energy || 'normal';
@@ -58,7 +61,9 @@ async function render(moved = false) {
     const focus = document.activeElement?.dataset?.f, y = scrollY;
     drawNav(section, inbox.length);
     main.replaceChildren(view);
-    document.title = section === 'today' ? 'LIFE' : `${NAV.find((n) => n[0] === (section === 'area' ? 'areas' : section))[1]} – LIFE`;
+    drawScene(section === 'today');
+    document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    document.title = section === 'today' ? 'LIFE' : `${NAV.find((n) => n[0] === (HOME[section] || section))[1]} – LIFE`;
     if (moved) scrollTo(0, 0);
     else { scrollTo(0, y); if (focus) main.querySelector(`[data-f="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true }); }
   } catch (e) {
@@ -92,8 +97,8 @@ addEventListener('online', () => sync());
 let fresh = false;
 async function updates() {
   if (!('serviceWorker' in navigator)) return;
-  const had = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) fresh = true; });
+  let had = !!navigator.serviceWorker.controller; // самая первая установка ещё не обновление
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) fresh = true; had = true; });
   const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => null);
   if (reg) setInterval(() => { if (!document.hidden) reg.update().catch(() => {}); }, 60000);
   if (reg) document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });

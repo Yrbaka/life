@@ -1,6 +1,8 @@
 // Сегодня: состояние дня, лента времени, план, события, привычки.
 import { S, h, icon, btn, ib, tick, section, seg, areaIcon, areaOf, colorOf, colorFor, isRest, menu, dialog, toast, today, addDays, dayName, long, near, dur, plural } from './ui.js';
 import { api, t, act, removeRow } from './api.js';
+import { ticking } from './backend.js';
+import { brand, sceneDialog } from './scene.js';
 import { habitMinutes } from './habits.js';
 import { sleepLine } from './sleep.js';
 import { planForm, moveForm, quickAdd, eventForm, openEvent, taskForm, calendarAdd } from './forms.js';
@@ -49,8 +51,28 @@ function balance(all, free) {
   return d < 0 ? `План на ${dur(-d)} длиннее, чем свободное время.` : `Из ${dur(free)} занято ${dur(sum(items))}, свободно ${dur(d)}`;
 }
 
+// ---------- таймер ----------
+const pad = (n) => String(n).padStart(2, '0');
+const mmss = (s) => `${s >= 3600 ? `${Math.floor(s / 3600)}:` : ''}${s >= 3600 ? pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
+const live = (x) => h('span.num.live', { 'data-from': x.started, 'data-spent': x.spent || 0 }, mmss(ticking(x)));
+setInterval(() => { for (const el of document.querySelectorAll('.live[data-from]')) { const s = Number(el.dataset.spent) + (Date.now() - Number(el.dataset.from)) / 1000; el.textContent = el.dataset.as === 'dur' ? dur(Math.floor(s / 60)) : mmss(s); } }, 1000);
+// x: пункт плана или событие. У события отметка появляется при первом запуске.
+function timer(x, date, event) {
+  if (date !== today() || isRest(x)) return null;
+  const id = event ? x.item_id || 0 : x.id, on = !!x.started;
+  if (x.done && !on) return null;
+  return ib(on ? 'square' : 'play', on ? `Остановить таймер: ${x.title}` : `Запустить таймер: ${x.title}`, () => act(async () => { const p = await api(`timer/${id}`, 'PUT', { on: !on, ...(event && { event: x.id, date }) }); if (on) toast(`Записано: ${dur(Math.round((p.spent || 0) / 60))}`); }), { class: on ? 'on' : '', 'data-f': `go${event ? 'e' : ''}${x.id}` });
+}
+const took = (x, plan) => (x.started ? live(x) : x.spent >= 30 ? h('span.num', { class: isRest(x) ? 'resttext' : 'muted' }, dur(Math.max(1, Math.round(x.spent / 60))), h('span.of', ` из ${dur(plan)}`)) : plan > 0 && h('span.num', { class: isRest(x) ? 'resttext' : 'muted' }, dur(plan)));
+function workLine(date, minutes, running) {
+  if (date > today()) return null;
+  const text = running ? h('strong.num.live', { 'data-as': 'dur', 'data-from': running.started, 'data-spent': (running.spent || 0) + Math.max(0, minutes - Math.round(ticking(running) / 60)) * 60 }, dur(minutes)) : h('strong.num', dur(minutes));
+  return h('a.chip.sleep.worked', { href: '#/history', class: running ? 'running' : '', title: 'Сделанное и время с таймера. Отдых не считается' }, icon('timer', 'var(--accent)'), minutes || running ? h('span', date === today() ? 'Поработал ' : 'Работа ', text) : date === today() ? 'Сегодня ещё не работал' : 'Работы не было');
+}
+
 export async function todayView([date = today()]) {
-  const { day, items, events, habits, deadlines, sleep, last_sleep } = await api(`day/${date}`);
+  const [{ day, items, events, habits, deadlines, sleep, last_sleep }, work_] = await Promise.all([api(`day/${date}`), api(`work?from=${date}&to=${date}`)]);
+  const running = [...events, ...items].find((x) => x.started);
   if (S.settings.accent === 'energy') document.documentElement.dataset.accent = day.energy || 'normal';
   const isToday = date === today();
   const planned = fromEvents(events), plan = [...planned, ...items], all = [...plan, ...fromHabits(habits)], other = events.filter((e) => !e.in_plan);
@@ -107,23 +129,23 @@ export async function todayView([date = today()]) {
     picker(date, day.energy);
   };
 
-  return h('div',
+  return h('div.today', h('div.hero', brand(),
     h('div.head', { style: { marginBottom: '8px' } }, h('h1', `${dayName(date)}, ${long(date)}`), !isToday && h('a.btn', { href: '#/today' }, 'Сегодня'),
-      h('div.row', { style: { gap: 0 } }, ib('chevron-left', 'Предыдущий день', () => go(-1), { 'data-f': 'prev' }), ib('chevron-right', 'Следующий день', () => go(1), { 'data-f': 'next' }))),
+      h('div.row', { style: { gap: 0 } }, ib('chevron-left', 'Предыдущий день', () => go(-1), { 'data-f': 'prev' }), ib('chevron-right', 'Следующий день', () => go(1), { 'data-f': 'next' }), ib('image', 'Сменить фон', sceneDialog))),
     h('p.muted', isToday ? `${hello}${S.settings.name ? `, ${S.settings.name}` : ''}. ` : '', status),
-    sleepLine(date, sleep, last_sleep),
-    h('div.setup', h('div', seg(ENERGY, day.energy, pickEnergy, { class: 'energy', 'aria-label': 'Состояние дня' })),
+    h('div.chips', { style: { marginTop: '12px' } }, workLine(date, work_[date] || 0, running), sleepLine(date, sleep, last_sleep))),
+    h('div.panel', h('div.setup', h('div', seg(ENERGY, day.energy, pickEnergy, { class: 'energy', 'aria-label': 'Состояние дня' })),
       h('div.row', slider, freeBox)),
-    band, line,
-    h('div.cols', { style: { marginTop: '26px' } },
+    band, line),
+    h('div.cols',
       h('div', section(isToday ? 'План на сегодня' : 'План', items.length > 0 && btn('Пересобрать', rebuild, { ic: 'rotate-ccw', kind: 'plain' }),
-        plan.length ? h('div', planned.map(({ event: e }) => h('div.li', { class: `${e.done ? 'off' : ''} ${isRest(e) ? 'restrow' : ''}` },
+        plan.length ? h('div', planned.map(({ event: e }) => h('div.li', { class: `${e.done ? 'off' : ''} ${isRest(e) ? 'restrow' : ''} ${e.started ? 'going' : ''}` },
           tick(e.done, `Сделано: ${e.title}`, () => act(() => api(`event-done/${e.id}/${date}`, 'PUT', { done: !e.done })), { 'data-f': `e${e.id}` }), e.area_id ? areaIcon(e.area_id) : icon('calendar-days'),
           h('button.main', { type: 'button', onclick: () => openEvent(e) }, h('span.t', e.title), h('span.s', [e.start ? (e.end ? `${e.start} – ${e.end}` : e.start) : 'в течение дня', e.note].filter(Boolean).join(', '))),
-          e.length > 0 && h('span.num', { class: isRest(e) ? 'resttext' : 'muted' }, dur(e.length)), ib('calendar-days', `Событие в календаре: ${e.title}`, () => openEvent(e)))), items.map((i) => h('div.li', { class: `${i.done ? 'off' : ''} ${isRest(i) ? 'restrow' : ''}` },
+          took(e, e.length), timer(e, date, true), ib('calendar-days', `Событие в календаре: ${e.title}`, () => openEvent(e)))), items.map((i) => h('div.li', { class: `${i.done ? 'off' : ''} ${isRest(i) ? 'restrow' : ''} ${i.started ? 'going' : ''}` },
           tick(i.done, `Сделано: ${i.title}`, () => act(() => t('plan_items').set(i.id, { done: i.done ? 0 : 1 })), { 'data-f': `p${i.id}` }), areaIcon(i.area_id),
           h('button.main', { type: 'button', onclick: () => planForm(i) }, h('span.t', i.title), (i.at || (areaOf(i.area_id) && areaOf(i.area_id).name !== i.title)) && h('span.s', [i.at, areaOf(i.area_id)?.name].filter(Boolean).join(', '))),
-          h('span.num', { class: isRest(i) ? 'resttext' : 'muted' }, dur(i.minutes)), ib('ellipsis', `Действия: ${i.title}`, () => itemMenu(i)))))
+          took(i, i.minutes), timer(i, date), ib('ellipsis', `Действия: ${i.title}`, () => itemMenu(i)))))
           : h('p.empty', day.rest_day ? 'Сегодня ничего не нужно. Передумаешь, план можно собрать в любой момент.' : 'Выбери, чем хочется заняться. Заполнять всё время не нужно.'),
         h('div.row.wrap', { style: { marginTop: '16px' } }, btn(plan.length ? 'Добавить занятия' : 'Собрать день', () => picker(date, day.energy), { ic: 'plus', kind: 'primary' }), btn('Отдых', rest, { ic: 'coffee' }),
           !plan.length && btn(day.rest_day ? 'Вернуть обычный день' : 'Оставить день пустым', () => setDay(date, { rest_day: day.rest_day ? 0 : 1 }), { kind: 'plain' })))),
