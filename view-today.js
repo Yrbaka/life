@@ -1,5 +1,10 @@
 // Сегодня: состояние дня, лента времени, план, события, привычки.
-import { S, h, icon, btn, ib, tick, section, seg, areaIcon, areaOf, colorOf, colorFor, isRest, menu, dialog, toast, today, addDays, dayName, long, near, dur, plural } from './ui.js';
+import { S, h, icon, btn, ib, tick, section, seg, areaIcon, areaOf, colorOf, colorFor, isRest, menu, dialog, toast, today, addDays, dayName, long, near, dur, plural, brief } from './ui.js';
+import { wants, askTook } from './took.js';
+import { stepsLine } from './steps.js';
+import { pingSection } from './pings.js';
+import { player } from './music.js';
+import { dayThoughts } from './view-thoughts.js';
 import { api, t, act, removeRow } from './api.js';
 import { ticking } from './backend.js';
 import { brand, sceneDialog } from './scene.js';
@@ -71,7 +76,7 @@ function workLine(date, minutes, running) {
 }
 
 export async function todayView([date = today()]) {
-  const [{ day, items, events, habits, deadlines, sleep, last_sleep }, work_] = await Promise.all([api(`day/${date}`), api(`work?from=${date}&to=${date}`)]);
+  const [{ day, items, events, habits, deadlines, sleep, last_sleep, pings, thoughts, walk, food }, work_] = await Promise.all([api(`day/${date}`), api(`work?from=${date}&to=${date}`)]);
   const running = [...events, ...items].find((x) => x.started);
   if (S.settings.accent === 'energy') document.documentElement.dataset.accent = day.energy || 'normal';
   const isToday = date === today();
@@ -107,6 +112,12 @@ export async function todayView([date = today()]) {
     const presets = ['high', 'normal', 'low'].map((k) => Number(S.settings[`t_${k}`]));
     if (await setDay(date, { energy, free_minutes: usual }) && before.free_minutes != null && !presets.includes(before.free_minutes)) toast(`Свободное время теперь ${dur(usual)}, было ${dur(before.free_minutes)}`, () => setDay(date, { free_minutes: before.free_minutes }));
   };
+  // Галочка сразу засчитывает занятие целиком, а окно после неё уточняет время
+  const setSpent = (id, m) => act(() => t('plan_items').set(id, m > 0 ? { spent: m * 60, started: null, by_hand: 1 } : { done: 0, spent: 0, started: null, by_hand: 0 }));
+  const known = (x) => (ticking(x) >= 30 ? Math.max(1, Math.round(ticking(x) / 60)) : null);
+  const tickItem = async (i) => { const was = known(i); if (await act(() => t('plan_items').set(i.id, { done: i.done ? 0 : 1 })) && !i.done && !isRest(i) && wants(i.minutes)) askTook({ title: i.title, plan: i.minutes, value: was, save: (m) => setSpent(i.id, m) }); };
+  const tickEvent = async (e) => { const was = known(e), r = await act(() => api(`event-done/${e.id}/${date}`, 'PUT', { done: !e.done })); if (r?.id && !e.done && !isRest(e) && wants(e.length)) askTook({ title: e.title, plan: e.length, value: was, save: (m) => setSpent(r.id, m) }); };
+  const tickHabit = async (x) => { if (await act(() => api(`habit-logs/${x.id}/${date}`, 'PUT', { done: !x.done })) && !x.done && !x.auto && wants(x.minutes)) askTook({ title: x.title, plan: x.minutes, save: (m) => act(() => api(`habit-logs/${x.id}/${date}`, 'PUT', m > 0 ? { done: 1, minutes: m } : { done: 0 })) }); };
   const go = (n) => { location.hash = `#/today/${addDays(date, n)}`; };
   const swap = async (i, n) => { const order = [...items]; const at = order.indexOf(i); [order[at], order[at + n]] = [order[at + n], order[at]]; await act(() => Promise.all(order.map((x, k) => t('plan_items').set(x.id, { sort: k })))); };
   const itemMenu = (i) => menu(i.title, [
@@ -133,28 +144,31 @@ export async function todayView([date = today()]) {
     h('div.head', { style: { marginBottom: '8px' } }, h('h1', `${dayName(date)}, ${long(date)}`), !isToday && h('a.btn', { href: '#/today' }, 'Сегодня'),
       h('div.row', { style: { gap: 0 } }, ib('chevron-left', 'Предыдущий день', () => go(-1), { 'data-f': 'prev' }), ib('chevron-right', 'Следующий день', () => go(1), { 'data-f': 'next' }), ib('image', 'Сменить фон', sceneDialog))),
     h('p.muted', isToday ? `${hello}${S.settings.name ? `, ${S.settings.name}` : ''}. ` : '', status),
-    h('div.chips', { style: { marginTop: '12px' } }, workLine(date, work_[date] || 0, running), sleepLine(date, sleep, last_sleep))),
+    h('div.chips', { style: { marginTop: '12px' } }, workLine(date, work_[date] || 0, running), sleepLine(date, sleep, last_sleep), stepsLine(date, walk),
+      food && date <= today() && h('a.chip.sleep.worked', { href: '#/gym/food' }, icon('utensils', 'var(--c-orange)'), h('span', h('strong.num', `${food.kcal}`), food.goal ? ` из ${food.goal} ккал` : ' ккал')), isToday && player())),
     h('div.panel', h('div.setup', h('div', seg(ENERGY, day.energy, pickEnergy, { class: 'energy', 'aria-label': 'Состояние дня' })),
       h('div.row', slider, freeBox)),
     band, line),
     h('div.cols',
       h('div', section(isToday ? 'План на сегодня' : 'План', items.length > 0 && btn('Пересобрать', rebuild, { ic: 'rotate-ccw', kind: 'plain' }),
         plan.length ? h('div', planned.map(({ event: e }) => h('div.li', { class: `${e.done ? 'off' : ''} ${isRest(e) ? 'restrow' : ''} ${e.started ? 'going' : ''}` },
-          tick(e.done, `Сделано: ${e.title}`, () => act(() => api(`event-done/${e.id}/${date}`, 'PUT', { done: !e.done })), { 'data-f': `e${e.id}` }), e.area_id ? areaIcon(e.area_id) : icon('calendar-days'),
+          tick(e.done, `Сделано: ${e.title}`, () => tickEvent(e), { 'data-f': `e${e.id}` }), e.area_id ? areaIcon(e.area_id) : icon('calendar-days'),
           h('button.main', { type: 'button', onclick: () => openEvent(e) }, h('span.t', e.title), h('span.s', [e.start ? (e.end ? `${e.start} – ${e.end}` : e.start) : 'в течение дня', e.note].filter(Boolean).join(', '))),
           took(e, e.length), timer(e, date, true), ib('calendar-days', `Событие в календаре: ${e.title}`, () => openEvent(e)))), items.map((i) => h('div.li', { class: `${i.done ? 'off' : ''} ${isRest(i) ? 'restrow' : ''} ${i.started ? 'going' : ''}` },
-          tick(i.done, `Сделано: ${i.title}`, () => act(() => t('plan_items').set(i.id, { done: i.done ? 0 : 1 })), { 'data-f': `p${i.id}` }), areaIcon(i.area_id),
+          tick(i.done, `Сделано: ${i.title}`, () => tickItem(i), { 'data-f': `p${i.id}` }), areaIcon(i.area_id),
           h('button.main', { type: 'button', onclick: () => planForm(i) }, h('span.t', i.title), (i.at || (areaOf(i.area_id) && areaOf(i.area_id).name !== i.title)) && h('span.s', [i.at, areaOf(i.area_id)?.name].filter(Boolean).join(', '))),
           took(i, i.minutes), timer(i, date), ib('ellipsis', `Действия: ${i.title}`, () => itemMenu(i)))))
           : h('p.empty', day.rest_day ? 'Сегодня ничего не нужно. Передумаешь, план можно собрать в любой момент.' : 'Выбери, чем хочется заняться. Заполнять всё время не нужно.'),
         h('div.row.wrap', { style: { marginTop: '16px' } }, btn(plan.length ? 'Добавить занятия' : 'Собрать день', () => picker(date, day.energy), { ic: 'plus', kind: 'primary' }), btn('Отдых', rest, { ic: 'coffee' }),
           !plan.length && btn(day.rest_day ? 'Вернуть обычный день' : 'Оставить день пустым', () => setDay(date, { rest_day: day.rest_day ? 0 : 1 }), { kind: 'plain' })))),
       h('div',
+        (isToday || date > today() || pings.length > 0) && pingSection(pings, date),
         (other.length + deadlines.length > 0) && section('Ещё в этот день', null,
           h('div', other.map((e) => h('div.li', h('span.num', { style: { minWidth: '46px' } }, e.start || h('span.muted.small', { style: { display: 'block', width: '46px', lineHeight: 1.2 } }, 'весь день')), h('button.main', { type: 'button', onclick: () => openEvent(e) }, h('span.t', e.title), (e.end || e.note) && h('span.s', [e.end && `до ${e.end}`, e.note].filter(Boolean).join(', '))))),
-            deadlines.map((d) => h('div.li', icon('flag'), h('button.main', { type: 'button', onclick: () => taskForm(d) }, h('span.t', d.title), h('span.s', 'Срок в этот день')))))),
+            deadlines.map((d) => h('div.li', icon('flag'), h('button.main', { type: 'button', onclick: () => taskForm(d) }, h('span.t.lines', d.title), h('span.s', 'Срок в этот день')))))),
         section('Привычки', h('a.btn.plain', { href: '#/habits' }, 'Все'),
-          habits.length ? h('div', habits.map((x) => h('div.li', { class: x.done ? 'off' : '' }, tick(x.done, x.title, () => act(() => api(`habit-logs/${x.id}/${date}`, 'PUT', { done: !x.done })), { 'data-f': `h${x.id}` }), h('span.t.grow', x.title), habitMinutes(x) > 0 && h('span.num.muted', dur(x.minutes))))) : h('p.empty', 'На этот день ничего не выбрано.')),
+          habits.length ? h('div', habits.map((x) => h('div.li', { class: x.done ? 'off' : '' }, tick(x.done, x.title, () => tickHabit(x), { 'data-f': `h${x.id}` }), h('span.t.grow', x.title), habitMinutes(x) > 0 && h('span.num.muted', dur(x.minutes))))) : h('p.empty', 'На этот день ничего не выбрано.')),
+        date <= today() && dayThoughts(thoughts, date),
         section('Быстрые действия', null, h('div.chips', h('button.chip', { type: 'button', onclick: () => eventForm(null, { date }) }, icon('calendar-plus'), 'Событие'), [['idea', 'Записать идею', 'lightbulb'], ['task', 'Дело', 'list-checks'], ['buy', 'Покупка', 'shopping-bag']].map(([k, l, ic]) => h('button.chip', { type: 'button', onclick: () => quickAdd(k) }, icon(ic), l)), h('a.chip', { href: `#/calendar/day/${date}`, style: { textDecoration: 'none' } }, icon('calendar-days'), 'Календарь'))))));
 }
 
@@ -188,7 +202,7 @@ async function picker(date, energy) {
       h('div.chips', h('button.chip', { type: 'button', 'aria-pressed': String(!filter), 'data-f': 'all', onclick: () => { filter = null; draw(); } }, 'Все'), areas.map((a) => h('button.chip', { type: 'button', 'aria-pressed': String(filter === a.id), 'data-f': `a${a.id}`, onclick: () => { filter = filter === a.id ? null : a.id; draw(); } }, icon(a.icon, `var(--c-${a.color})`), a.name))),
       !filter && own.length > 0 && [h('h3.grp', 'Уже в плане'), own.map((p) => line({ key: `o${p.id}`, label: p.title, item: p, minutes: p.minutes }))],
       !filter && old.length > 0 && [h('h3.grp', 'Можно вернуться'), old.map((p) => line({ key: `l${p.id}`, label: p.title, sub: p.date ? `Было в плане: ${near(p.date)}` : 'Отложено без даты', minutes: p.minutes, ic: areaOf(p.area_id)?.icon || 'circle', color: colorOf(p.area_id), onadd: () => change(() => t('plan_items').set(p.id, { date, at: null })) }))],
-      !filter && tasks.length > 0 && [h('h3.grp', 'Дела'), tasks.slice(0, 30).map((k) => line({ key: `t${k.id}`, label: k.title, sub: k.due_date && `Срок: ${near(k.due_date)}`, minutes: 30, item: plan.find((p) => p.task_id === k.id), onadd: () => add({ title: k.title, task_id: k.id, area_id: k.area_id, goal_id: k.goal_id, minutes: 30 }) }))],
+      !filter && tasks.length > 0 && [h('h3.grp', 'Дела'), tasks.slice(0, 30).map((k) => line({ key: `t${k.id}`, label: brief(k.title), sub: k.due_date && `Срок: ${near(k.due_date)}`, minutes: 30, item: plan.find((p) => p.task_id === k.id), onadd: () => add({ title: brief(k.title, 200), task_id: k.id, area_id: k.area_id, goal_id: k.goal_id, minutes: 30 }) }))],
       areas.filter((a) => !filter || filter === a.id).map((a) => {
         const list = acts.filter((x) => x.area_id === a.id);
         if (energy === 'low') list.sort((x, y) => x.effort - y.effort);

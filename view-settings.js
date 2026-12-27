@@ -6,6 +6,9 @@ import * as store from './store.js';
 import { copy } from './transfer.js';
 import { deviceList } from './devices.js';
 import { sceneSettings } from './scene.js';
+import { pingList } from './pings.js';
+import { stepsGuide, mailNote } from './steps.js';
+import { musicSettings } from './music.js';
 import { importFile, passwordAsk, showInvite } from './setup.js';
 
 const save = (data) => act(() => api('settings', 'PATCH', data));
@@ -61,14 +64,17 @@ export async function settingsView() {
       section('Внешний вид', null, h('div', { style: { display: 'grid', gap: '16px' } }, h('div', seg([{ value: 'dark', label: 'Тёмная' }, { value: 'light', label: 'Светлая' }], S.settings.theme, (theme) => save({ theme }), { 'aria-label': 'Тема' })),
         h('div.f', h('span.lb', 'Цвет интерфейса'), h('div.chips', [['energy', 'По состоянию дня'], ['high', 'Янтарь'], ['normal', 'Мята'], ['low', 'Лаванда'], ['azure', 'Лазурь'], ['rose', 'Роза']].map(([v, l]) => h('button.chip', { type: 'button', 'aria-pressed': String(S.settings.accent === v), 'data-f': `ac-${v}`, onclick: () => save({ accent: v }) }, v !== 'energy' && h('span', { style: { width: '14px', height: '14px', borderRadius: '50%', background: `var(--${v})` } }), l)))),
         field('name', 'Как к тебе обращаться', { placeholder: 'Имя' }),
-        h('div.f', h('label', { for: 's-start' }, 'Что открывать при запуске'), h('select', { id: 's-start', 'data-f': 'start', onchange: (e) => save({ start: e.target.value }) }, [['today', 'Сегодня'], ['calendar', 'Календарь'], ['areas', 'Направления'], ['habits', 'Привычки'], ['lists', 'Входящие']].map(([v, l]) => h('option', { value: v, selected: S.settings.start === v }, l)))),
+        h('div.f', h('label', { for: 's-start' }, 'Что открывать при запуске'), h('select', { id: 's-start', 'data-f': 'start', onchange: (e) => save({ start: e.target.value }) }, [['today', 'Сегодня'], ['calendar', 'Календарь'], ['areas', 'Направления'], ['habits', 'Привычки'], ['thoughts', 'Мысли'], ['lists', 'Входящие']].map(([v, l]) => h('option', { value: v, selected: S.settings.start === v }, l)))),
         field('currency', 'Валюта в покупках'))),
       section('Фон «Сегодня» и время года', null, sceneSettings()),
       section('Сколько времени обычно есть, часов', null, h('p.muted.small', { style: { marginBottom: '12px' } }, 'Подставляется, когда выбираешь силы на экране дня.'), h('div.three', hoursField('t_high', 'Много сил'), hoursField('t_normal', 'Обычно'), hoursField('t_low', 'Мало сил'))),
+      section('После галочки', null, check('ask_time', 'Спрашивать, сколько минут сделал на самом деле')),
       section('Сон', null, h('div', { style: { maxWidth: '220px' } }, hoursField('sleep_goal', 'Сколько часов хочешь спать'))),
-      section('Напоминания', null, check('n_events', 'События календаря'), check('n_deadlines', 'Сроки дел, накануне и в тот же день'), check('n_habits', 'Привычки, где указано время'), check('n_plan', 'Занятия плана, где указано время'), h('div', { style: { margin: '12px 0' } }, field('deadline_time', 'Во сколько напоминать о сроках', { type: 'time' })), permission(), h('p.muted.small', { style: { marginTop: '8px' } }, 'О незакрытых делах без времени LIFE не напоминает.'))),
+      section('Напоминания', null, await pingList(), check('n_pings', 'Мои напоминания'), check('n_events', 'События календаря'), check('n_deadlines', 'Сроки дел, накануне и в тот же день'), check('n_habits', 'Привычки, где указано время'), check('n_plan', 'Занятия плана, где указано время'), h('div', { style: { margin: '12px 0' } }, field('deadline_time', 'Во сколько напоминать о сроках', { type: 'time' })), permission(), h('p.muted.small', { style: { marginTop: '8px' } }, 'Когда LIFE закрыт, сам он напомнить не может. Для этого добавь напоминания в календарь телефона.'), h('p.muted.small', { style: { marginTop: '8px' } }, 'О незакрытых делах без времени LIFE не напоминает.'))),
     h('div',
       devices(),
+      section('Шаги с айфона', null, h('div', { style: { maxWidth: '220px' } }, field('steps_goal', 'Цель на день', { type: 'number', min: 1000, max: 100000, step: 500 })), mailNote(), btn('Как подключить', stepsGuide, { ic: 'smartphone', style: { marginTop: '10px' } })),
+      section('Музыка', null, musicSettings()),
       medals(),
       section('Копия', null, h('p.muted', { style: { marginBottom: '14px' } }, 'Копия нужна на случай, если потеряешь пароль или доступ к GitHub. Она не зашифрована: храни её там, где никто не увидит. Фото и файлы в копию не входят, они есть в хранилище и на устройствах.'),
         h('div.row.wrap', btn('Сохранить копию', async () => { if (await ask('Сохранить копию?', 'В файле все записи открытым текстом.', 'Сохранить')) save_copy(); }, { ic: 'download' }), btn('Загрузить копию', () => importFile(() => S.refresh(), true), { kind: 'plain' }))))));

@@ -67,6 +67,8 @@ export const dur = (m) => { const a = Math.floor(m / 60), b = Math.round(m % 60)
 export const mins = (t) => { const [a, b] = t.split(':').map(Number); return a * 60 + b; };
 export const plural = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`;
 export const money = (n) => `${new Intl.NumberFormat('ru', { maximumFractionDigits: 2 }).format(n)} ${S.settings.currency}`;
+// Первая строка текста, коротко
+export const brief = (s, n = 90) => { const x = String(s || '').trim().split('\n')[0].trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x; };
 export const safeUrl = (u) => (/^https?:\/\//i.test(u) ? u : u && !/^[a-z][a-z0-9+.-]*:/i.test(u) ? `https://${u}` : null);
 
 // ---------- окна ----------

@@ -27,7 +27,7 @@ function dropZone(d, first, last) {
 }
 const shelfDrop = (d) => ({ ondragover: (e) => { if (drag?.event) e.preventDefault(); }, ondrop: (e) => { if (!drag?.event) return; e.preventDefault(); const { event } = drag; S.busy = false; drag = null; moveEvent(event, d, null); } });
 const marks = (data, d) => [
-  ...data.deadlines.filter((x) => x.due_date === d).map((x) => h('button.ev.big', { type: 'button', title: `Срок: ${x.title}`, style: { '--c': 'var(--soft)' }, onclick: () => taskForm(x) }, h('b', icon('flag'), h('span', `Срок: ${x.title}`)))),
+  ...data.deadlines.filter((x) => x.due_date === d).map((x) => h('button.ev.big', { type: 'button', title: `Срок: ${x.title.slice(0, 200)}`, style: { '--c': 'var(--soft)' }, onclick: () => taskForm(x) }, h('b', icon('flag'), h('span', `Срок: ${x.title}`)))),
   ...data.goals.filter((x) => x.due_date === d).map((x) => h('a.ev.big', { href: '#/goals', style: { '--c': 'var(--soft)', textDecoration: 'none' } }, h('b', icon('target'), h('span', `Цель: ${x.title}`)))),
 ];
 

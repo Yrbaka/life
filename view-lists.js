@@ -1,22 +1,23 @@
 // Входящие, дела и покупки.
-import { S, h, icon, btn, ib, tick, seg, section, menu, areaIcon, areaOf, near, monthName, today, toast, money, safeUrl } from './ui.js';
+import { S, h, icon, btn, ib, tick, seg, section, menu, areaIcon, areaOf, near, monthName, today, toast, money, safeUrl, brief } from './ui.js';
 import { t, act, removeRow } from './api.js';
 import { taskForm, purchaseForm, quickAdd, calendarAdd, calBtn } from './forms.js';
 import { filesOf, strip, thumb, view } from './media.js';
 
-const planIt = (x) => act(async () => { await t('plan_items').add({ title: x.title, task_id: x.id, area_id: x.area_id, goal_id: x.goal_id, minutes: 30, date: today() }); await t('tasks').set(x.id, { inbox: 0 }); toast('Добавлено в план на сегодня'); });
-const sortOut = (x, files) => menu(x.title, [
+const planIt = (x) => act(async () => { await t('plan_items').add({ title: brief(x.title, 200), task_id: x.id, area_id: x.area_id, goal_id: x.goal_id, minutes: 30, date: today() }); await t('tasks').set(x.id, { inbox: 0 }); toast('Добавлено в план на сегодня'); });
+const sortOut = (x, files) => menu(brief(x.title, 60), [
   { ic: 'sun', label: 'В план на сегодня', run: () => planIt(x) },
   { ic: 'calendar-plus', label: 'В календарь', run: () => calendarAdd(x) },
   { ic: 'layers', label: 'В направление', run: () => menu('Куда отнести?', S.areas.filter((a) => !a.hidden).map((a) => ({ ic: a.icon, label: a.name, run: () => act(async () => { await t('tasks').set(x.id, { area_id: a.id, inbox: 0 }); toast(`Теперь в направлении «${a.name}»`); }) }))) },
-  { ic: 'shopping-bag', label: 'Сделать покупкой', run: () => act(async () => { const p = await t('purchases').add({ title: x.title, note: x.note }); for (const f of files) await t('files').set(f.id, { owner: 'purchases', owner_id: p.id }); await t('tasks').del(x.id); toast('Перенесено в покупки'); }) },
+  { ic: 'shopping-bag', label: 'Сделать покупкой', run: () => act(async () => { const p = await t('purchases').add({ title: brief(x.title, 200), note: [brief(x.title, 200) === x.title ? '' : x.title, x.note].filter(Boolean).join('\n\n') }); for (const f of files) await t('files').set(f.id, { owner: 'purchases', owner_id: p.id }); await t('tasks').del(x.id); toast('Перенесено в покупки'); }) },
+  { ic: 'feather', label: 'Сделать мыслью', run: () => act(async () => { const r = await t('thoughts').add({ text: [x.title, x.note].filter(Boolean).join('\n\n'), date: x.created || today(), area_id: x.area_id }); for (const f of files) await t('files').set(f.id, { owner: 'thoughts', owner_id: r.id }); await t('tasks').del(x.id); toast('Перенесено в мысли'); }) },
   { ic: 'list-checks', label: 'Просто дело', run: () => act(() => t('tasks').set(x.id, { inbox: 0 })) },
   { ic: 'pencil', label: 'Изменить', run: () => taskForm(x) },
   { ic: 'trash-2', label: 'Удалить', danger: true, run: () => removeRow('tasks', x.id) },
 ]);
 
 const taskRow = (x, files, action) => h('div.li', { class: x.done ? 'off' : '' }, tick(x.done, x.title, () => act(() => t('tasks').set(x.id, { done: x.done ? 0 : 1 })), { 'data-f': `t${x.id}` }), x.area_id && areaIcon(x.area_id),
-  h('div.main', h('button.main.wide', { type: 'button', onclick: () => taskForm(x) }, h('span.t', x.title), (x.due_date || x.area_id || x.note) && h('span.s', [areaOf(x.area_id)?.name, x.due_date && `срок ${near(x.due_date)}`, x.note.slice(0, 80)].filter(Boolean).join(', '))), strip(files)), action);
+  h('div.main', h('button.main.wide', { type: 'button', onclick: () => taskForm(x) }, h('span.t.lines', x.title), (x.due_date || x.area_id || x.note) && h('span.s', [areaOf(x.area_id)?.name, x.due_date && `срок ${near(x.due_date)}`, x.note.slice(0, 80)].filter(Boolean).join(', '))), strip(files)), action);
 
 // ---------- покупки ----------
 const NEXT = { planned: ['ordered', 'Заказал'], ordered: ['received', 'Получил'] };

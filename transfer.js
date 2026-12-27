@@ -37,7 +37,7 @@ export async function readCopy(file) {
   if (x.life !== 1 || !x.tables?.areas) throw new Error('В этом файле нет копии LIFE');
   return x.tables;
 }
-const numeric = (name, id) => (['sleep', 'habit_logs', 'settings', 'medals'].includes(name) ? id : Number(id));
+const numeric = (name, id) => (['sleep', 'habit_logs', 'settings', 'medals', 'walk', 'weights', 'ping_logs'].includes(name) ? id : Number(id));
 export const count = (tables) => ['plan_items', 'events', 'tasks', 'goals', 'habit_logs', 'sleep', 'notes'].reduce((s, t) => s + Object.keys(tables[t] || {}).length, 0);
 // Заменяет всё содержимое. Старое остаётся в истории хранилища.
 export async function replaceAll(tables) {

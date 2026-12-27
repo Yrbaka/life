@@ -1,7 +1,8 @@
 // Окна создания и редактирования. Одно и то же окно открывается из любого раздела.
-import { S, h, areaOf, ib, mins, form, menu, dialog, ask, areaField, today, addDays, weekday, near, toast, icon } from './ui.js';
+import { S, h, areaOf, ib, mins, form, menu, dialog, ask, areaField, today, addDays, weekday, near, toast, icon, brief } from './ui.js';
 import { t, act, removeRow } from './api.js';
 import { photoField, fromPaste } from './media.js';
+import { pingForm } from './pings.js';
 import { SCALES, guessScale, rankField } from './ranks.js';
 
 const saver = (table, row, extra = {}) => async (v) => { const data = { ...extra, ...v }; row?.id ? await t(table).set(row.id, data) : await t(table).add(data); await S.refresh(); };
@@ -18,7 +19,7 @@ export function planForm(row, date) {
     { ...areaField(), half: true }, { name: 'date', label: 'День', type: 'date', half: true },
     row && (row.spent > 0 || row.done) && { name: 'took', label: 'Сколько заняло на самом деле, минут', type: 'number', min: 0, max: 1440, step: 1, value: row.spent ? Math.round(row.spent / 60) : null },
     { name: 'rest', label: 'Это отдых: будет зелёным и не займёт рабочее время', type: 'check', show: (v) => !areaOf(Number(v.area_id))?.is_rest },
-  ].filter(Boolean), save: async ({ took, ...v }) => { if (took !== undefined && Math.round((row.spent || 0) / 60) !== Number(took || 0)) { v.spent = Math.round(Number(took || 0) * 60); v.started = null; } await saver('plan_items', row)(v); }, remove: row && (() => removeRow('plan_items', row.id, 'Убрано из плана')) });
+  ].filter(Boolean), save: async ({ took, ...v }) => { if (took !== undefined && Math.round((row.spent || 0) / 60) !== Number(took || 0)) { v.spent = Math.round(Number(took || 0) * 60); v.started = null; v.by_hand = 1; } await saver('plan_items', row)(v); }, remove: row && (() => removeRow('plan_items', row.id, 'Убрано из плана')) });
 }
 
 export function moveForm(row) {
@@ -28,8 +29,8 @@ export function moveForm(row) {
 
 export async function taskForm(row, extra = {}) {
   const goals = await t('goals').list(), photos = photoField('tasks', row, row ? await t('files').list({ owner: 'tasks', owner_id: row.id }) : []);
-  const el = form({ title: row ? 'Дело' : 'Новое дело', value: row || extra, fields: [
-    { name: 'title', label: 'Название', required: true }, { ...areaField(), half: true }, { name: 'due_date', label: 'Срок, если есть', type: 'date', half: true },
+  const el = form({ title: row ? (row.inbox ? 'Идея' : 'Дело') : 'Новое дело', value: row || extra, fields: [
+    { name: 'title', label: row?.inbox ? 'Идея' : 'Что сделать', type: 'textarea' }, { ...areaField(), half: true }, { name: 'due_date', label: 'Срок, если есть', type: 'date', half: true },
     goals.length && { name: 'goal_id', label: 'Связанная цель', type: 'select', options: [['', 'Без цели'], ...goals.map((g) => [g.id, g.title])] },
     { name: 'note', label: 'Заметка', type: 'textarea' }, photos.field,
   ].filter(Boolean), save: async (v) => withPhotos('tasks', row, photos, row?.inbox && !v.area_id && !v.due_date ? {} : { inbox: 0 })(v), remove: row && (() => removeRow('tasks', row.id)) });
@@ -61,7 +62,7 @@ function nextSlot(date) {
   return date ? { date, start: '10:00' } : { date: addDays(today(), 1), start: '10:00' };
 }
 // Кнопка «В календарь» для любой строки: название, направление и длительность подставятся сами
-export const calendarAdd = ({ title, area_id, minutes, rest }) => eventForm(null, { title, area_id, minutes, rest });
+export const calendarAdd = ({ title, area_id, minutes, rest }) => eventForm(null, { title: brief(title, 200), area_id, minutes, rest });
 export const calBtn = (x) => ib('calendar-plus', `В календарь: ${x.title}`, () => calendarAdd(x));
 
 export function eventForm(row, value = {}) {
@@ -185,10 +186,6 @@ export const activityForm = (row, area_id) => form({ title: row ? 'Заняти�
   { name: 'rest', label: 'Это отдых: всегда добавлять зелёным, вне рабочего времени', type: 'check' },
 ], save: saver('activities', row, row ? {} : { area_id }), remove: row && (() => removeRow('activities', row.id)) });
 
-export const materialForm = (row, area_id) => form({ title: row ? 'Материал' : 'Новый материал', value: row || { kind: 'link' }, fields: [
-  { name: 'title', label: 'Название', required: true }, { name: 'kind', label: 'Тип', type: 'select', options: [['book', 'Учебник'], ['video', 'Видео'], ['link', 'Ссылка'], ['notes', 'Конспект']] }, { name: 'url', label: 'Ссылка' },
-], save: saver('materials', row, row ? {} : { area_id }), remove: row && (() => removeRow('materials', row.id)) });
-
 export const noteForm = (row, area_id) => form({ title: row ? 'Заметка' : 'Новая заметка', value: row || {}, fields: [{ name: 'text', label: 'Текст', type: 'textarea' }],
   save: saver('notes', row, row ? {} : { area_id }), remove: row && (() => removeRow('notes', row.id)) });
 
@@ -203,20 +200,24 @@ export const metricLogForm = (metric) => form({ title: metric.title, value: { da
 // ---------- быстрое добавление ----------
 export function quickAdd(kind = 'idea') {
   const day = /^#\/today\/(\d{4}-\d\d-\d\d)/.exec(location.hash)?.[1] || today();
-  const kinds = [['idea', 'Идея', 'lightbulb'], ['plan', day === today() ? 'В план на сегодня' : `В план: ${near(day)}`, 'sun'], ['task', 'Дело', 'list-checks'], ['buy', 'Покупка', 'shopping-bag'], ['event', 'Событие', 'calendar-days']];
-  const hint = { idea: 'Попадёт во входящие, разберёшь позже.', plan: 'Займёт 30 минут, длительность можно поменять.', task: 'Без срока, пока сам его не поставишь.', buy: 'Цену и ссылку можно добавить сейчас или потом.', event: 'Дальше выберешь дату и время.' };
-  const input = h('input', { 'aria-label': 'Что добавить', placeholder: 'Что добавить?', maxlength: 300, autocomplete: 'off' });
-  const note = h('p.muted.small', hint[kind]), photos = photoField('tasks'), shots = h('div', { hidden: !['idea', 'task', 'buy'].includes(kind) }, photos.box);
-  const chips = h('div.chips', kinds.map(([v, l, ic]) => h('button.chip', { type: 'button', 'aria-pressed': String(v === kind), onclick: (e) => { kind = v; [...chips.children].forEach((c) => c.setAttribute('aria-pressed', String(c === e.currentTarget))); note.textContent = hint[v]; shots.hidden = !['idea', 'task', 'buy'].includes(v); input.focus(); } }, icon(ic), l)));
+  const kinds = [['idea', 'Идея', 'lightbulb'], ['plan', day === today() ? 'В план на сегодня' : `В план: ${near(day)}`, 'sun'], ['task', 'Дело', 'list-checks'], ['buy', 'Покупка', 'shopping-bag'], ['event', 'Событие', 'calendar-days'], ['thought', 'Мысль', 'feather'], ['ping', 'Напоминание', 'bell']];
+  const PIC = ['idea', 'task', 'buy', 'thought'];
+  const hint = { idea: 'Попадёт во входящие, разберёшь позже.', plan: 'Займёт 30 минут, длительность можно поменять.', task: 'Без срока, пока сам его не поставишь.', buy: 'Цену и ссылку можно добавить сейчас или потом.', event: 'Дальше выберешь дату и время.', thought: `Останется в мыслях за ${near(day)}.`, ping: 'Дальше выберешь время.' };
+  const input = h('textarea.long', { 'aria-label': 'Что добавить', placeholder: 'Что добавить? Можно хоть целую страницу.', rows: 2, oninput: () => { input.style.height = 'auto'; input.style.height = `${Math.min(innerHeight * 0.45, input.scrollHeight + 2)}px`; } });
+  // Enter сохраняет, Shift+Enter переносит строку. На телефоне Enter всегда перенос.
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); input.form.requestSubmit(); } });
+  const note = h('p.muted.small', hint[kind]), photos = photoField('tasks'), shots = h('div', { hidden: !PIC.includes(kind) }, photos.box);
+  const chips = h('div.chips', kinds.map(([v, l, ic]) => h('button.chip', { type: 'button', 'aria-pressed': String(v === kind), onclick: (e) => { kind = v; [...chips.children].forEach((c) => c.setAttribute('aria-pressed', String(c === e.currentTarget))); note.textContent = hint[v]; shots.hidden = !PIC.includes(v); input.focus(); } }, icon(ic), l)));
   const el = dialog('Добавить', h('form', { style: { display: 'grid', gap: '14px' }, onsubmit: async (e) => {
     e.preventDefault();
     const title = input.value.trim();
-    if (kind === 'event') { el.close(); eventForm(null, { title, date: day }); return; }
-    if (kind === 'buy') { el.close(); purchaseForm(null, { title, photos: photos.files() }); return; }
+    if (kind === 'event') { el.close(); eventForm(null, { title: brief(title, 200), date: day }); return; }
+    if (kind === 'ping') { el.close(); pingForm(null, { title: brief(title, 200) }); return; }
+    if (kind === 'buy') { el.close(); const name = brief(title, 200); purchaseForm(null, { title: name, note: name === title ? '' : title, photos: photos.files() }); return; }
     if (!title && photos.any() && kind !== 'plan') { input.value = 'Без названия'; }
     if (!input.value.trim()) { input.focus(); return; }
-    const name = input.value.trim(), ok = await act(async () => { if (kind === 'plan') return t('plan_items').add({ title: name, date: day, minutes: 30 }); const r = await t('tasks').add({ title: name, inbox: kind === 'idea' ? 1 : 0 }); await photos.commit(r.id); return r; });
-    if (ok) { el.close(); toast({ idea: 'Записано во входящие', plan: 'Добавлено в план', task: 'Дело добавлено' }[kind]); }
+    const name = input.value.trim(), ok = await act(async () => { if (kind === 'plan') return t('plan_items').add({ title: brief(name, 200), date: day, minutes: 30 }); if (kind === 'thought') { const d = new Date(), r = await t('thoughts').add({ text: name, date: day, at: day === today() ? clock(d.getHours() * 60 + d.getMinutes()) : null }); await photos.commit(r.id); return r; } const r = await t('tasks').add({ title: name, inbox: kind === 'idea' ? 1 : 0 }); await photos.commit(r.id); return r; });
+    if (ok) { el.close(); toast({ idea: 'Записано во входящие', plan: 'Добавлено в план', task: 'Дело добавлено', thought: 'Мысль записана' }[kind]); }
   } }, input, chips, note, shots, h('footer', { style: { marginTop: 0 } }, h('button.btn.primary', 'Добавить'))));
   pasteTo(el, photos);
   input.focus();

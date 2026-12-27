@@ -1,7 +1,8 @@
 // Направления: список и страница одного направления.
-import { S, h, icon, btn, ib, tick, section, near, short, dur, today, toast, menu, safeUrl, colorOf } from './ui.js';
+import { S, h, icon, btn, ib, tick, section, near, short, dur, today, toast, menu, colorOf } from './ui.js';
 import { api, t, act } from './api.js';
-import { areaForm, activityForm, goalForm, projectForm, taskForm, materialForm, noteForm, metricForm, metricLogForm, habitForm, eventForm, calBtn } from './forms.js';
+import { stuffSection } from './stuff.js';
+import { areaForm, activityForm, goalForm, projectForm, taskForm, noteForm, metricForm, metricLogForm, habitForm, eventForm, calBtn } from './forms.js';
 import { goalRow, projectRow } from './view-goals.js';
 import { folderForm, folderCards } from './view-folder.js';
 
@@ -26,16 +27,15 @@ function spark(m) {
 }
 
 export async function areaView([id]) {
-  const [d, folders, files] = await Promise.all([api(`area/${id}`), t('folders').list(), t('files').list({ owner: 'folder' })]);
+  const [d, folders, files] = await Promise.all([api(`area/${id}`), t('folders').list(), t('files').list()]);
   const a = d.area, top = folders.filter((f) => f.area_id === a.id && !f.parent_id), add = (label, fn) => ib('plus', label, fn);
   const toPlan = (x) => act(async () => { const p = await t('plan_items').add({ title: x.title, activity_id: x.id, area_id: a.id, minutes: x.minutes, rest: x.rest, date: today() }); toast('Добавлено в план на сегодня', () => act(() => t('plan_items').del(p.id))); });
-  const kinds = { book: 'book-open', video: 'video', link: 'link', notes: 'notebook-text' };
   const num = (v) => new Intl.NumberFormat('ru', { maximumFractionDigits: 2 }).format(v);
   return h('div',
-    h('div.head', { style: { marginBottom: '10px' } }, ib('chevron-left', 'Все направления', () => { location.hash = '#/areas'; }), icon(a.icon, `var(--c-${a.color})`), h('h1', a.name), a.icon === 'dumbbell' && h('a.btn', { href: '#/gym' }, icon('trophy'), 'Силовые и питание'), btn('В календарь', () => eventForm(null, { area_id: a.id }), { ic: 'calendar-plus' }), btn('Изменить', () => areaForm(a), { ic: 'pencil', kind: 'plain' })),
+    h('div.head', { style: { marginBottom: '10px' } }, ib('chevron-left', 'Все направления', () => { location.hash = '#/areas'; }), icon(a.icon, `var(--c-${a.color})`), h('h1', a.name), a.icon === 'dumbbell' && h('a.btn', { href: '#/gym' }, icon('trophy'), 'Тренировки и питание'), btn('В календарь', () => eventForm(null, { area_id: a.id }), { ic: 'calendar-plus' }), btn('Изменить', () => areaForm(a), { ic: 'pencil', kind: 'plain' })),
     a.description && h('p.muted', a.description),
     a.goal_text && h('p.lead', { style: { marginTop: '14px' } }, a.goal_text),
-    h('div', { style: { marginTop: '30px' } }, section('Папки', btn('Папка', () => folderForm(null, { area_id: a.id }), { ic: 'folder-plus' }), top.length ? folderCards(top, folders, files) : h('p.empty', 'Заведи папку для темы: внутри будут файлы, скриншоты, вложенные папки и твой прогресс.'))),
+    h('div', { style: { marginTop: '30px' } }, stuffSection({ area: a, folder: null, materials: d.materials, files, folders, cards: top.length ? folderCards(top, folders, files, d.materials) : null, addFolder: () => folderForm(null, { area_id: a.id }) })),
     h('div.halves',
       h('div',
         section('Занятия', add('Новое занятие', () => activityForm(null, a.id)), d.activities.length ? d.activities.map((x) => h('div.li', h('button.main', { type: 'button', onclick: () => activityForm(x) }, h('span.t', x.title), h('span.s', `Обычно ${dur(x.minutes)}`, x.rest ? h('span.resttext', ', отдых') : '')), calBtn(x), btn('В план', () => toPlan(x), { kind: 'plain', 'aria-label': `В план на сегодня: ${x.title}` }))) : h('p.empty', 'Добавь то, что здесь делаешь, и сможешь одним нажатием ставить это в план.')),
@@ -43,7 +43,6 @@ export async function areaView([id]) {
         section('Цели и проекты', add('Добавить', () => menu('Добавить', [{ ic: 'target', label: 'Цель', run: () => goalForm(null, { area_id: a.id }) }, { ic: 'layers', label: 'Проект', run: () => projectForm(null, { area_id: a.id }) }])), d.goals.length + d.projects.length ? [d.goals.map((g) => goalRow(g)), d.projects.map((p) => projectRow(p))] : h('p.empty', 'Цель описывает результат, проект описывает путь к нему.'))),
       h('div',
         section('Показатели', add('Новый показатель', () => metricForm(null, a.id)), d.metrics.length ? d.metrics.map((m) => h('div.goal', h('div.row', h('button.main.grow', { type: 'button', onclick: () => metricForm(m) }, h('span.t', m.title), h('span', { style: { display: 'block' } }, h('strong.lead.num', m.logs.length ? `${num(m.logs.at(-1).value)} ${m.unit}` : 'Нет записей'), m.target != null && h('span.muted.small', `  цель ${num(m.target)} ${m.unit}`))), btn('Записать', () => metricLogForm(m))), spark(m), m.logs.length > 0 && h('details.small', h('summary.muted', 'Все записи'), [...m.logs].reverse().map((l) => h('div.row', h('span.grow.num', `${short(l.date)}: ${num(l.value)} ${m.unit}`), ib('x', 'Удалить запись', () => act(() => t('metric_logs').del(l.id)))))))) : h('p.empty', 'Вес в жиме, рейтинг, баллы за пробный экзамен: всё, что хочется измерять.')),
-        section('Материалы', add('Новый материал', () => materialForm(null, a.id)), d.materials.length ? d.materials.map((m) => h('div.li', icon(kinds[m.kind]), h('button.main', { type: 'button', onclick: () => materialForm(m) }, m.title), calBtn(m), safeUrl(m.url) && h('a.ib', { href: safeUrl(m.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Открыть: ${m.title}` }, icon('external-link')))) : h('p.empty', 'Учебники, видео, ссылки и конспекты.')),
         section('Заметки', add('Новая заметка', () => noteForm(null, a.id)), d.notes.length ? d.notes.map((n) => h('button.note', { type: 'button', onclick: () => noteForm(n) }, n.text)) : h('p.empty', 'Заметок нет.')),
         section('Привычки', add('Новая привычка', () => habitForm(null, { area_id: a.id })), d.habits.filter((x) => !x.archived).length ? d.habits.filter((x) => !x.archived).map((x) => h('div.li', h('button.main', { type: 'button', onclick: () => habitForm(x) }, x.title), calBtn(x))) : h('p.empty', 'Регулярных действий нет.')),
         section('Что уже было', null, d.history.length ? d.history.map((x) => h('div.li', h('span.main', h('span.t', x.title), h('span.s', near(x.date))), x.minutes > 0 && h('span.muted.num', dur(x.minutes)))) : h('p.empty', 'Здесь появятся выполненные занятия.')))));

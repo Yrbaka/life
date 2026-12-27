@@ -16,6 +16,8 @@ const cache = new Map(); // таблица -> Map(id -> запись)
 let keys = null, conf = null, hub = null, clock = 0;
 export const status = { state: 'idle', text: '', at: null };
 const listeners = new Set();
+let inbox = null; // кто разбирает файлы с шагами
+export const onMail = (fn) => { inbox = fn; };
 export const onChange = (fn) => listeners.add(fn);
 const say = (state, text = '') => { status.state = state; status.text = text; if (state === 'ok') status.at = new Date(); listeners.forEach((f) => f('status')); };
 const tick = () => { clock = Math.max(clock + 1, Date.now()); return clock; };
@@ -24,7 +26,7 @@ const see = (rows) => { for (const r of Object.values(rows)) clock = Math.max(cl
 // Старые номера из прежней LIFE маленькие, новые строятся из времени создания
 let lastId = 0;
 export const newId = () => { lastId = Math.max(lastId + 1, Date.now() * 1000 + Math.floor(Math.random() * 1000)); return lastId; };
-const BY_KEY = { sleep: (id) => id.slice(0, 4), habit_logs: (id) => id.split('_')[1].slice(0, 7), settings: () => 'all', devices: () => 'all', medals: (id) => id };
+const BY_KEY = { sleep: (id) => id.slice(0, 4), habit_logs: (id) => id.split('_')[1].slice(0, 7), settings: () => 'all', walk: (id) => id.slice(0, 4), weights: (id) => id.slice(0, 4), ping_logs: (id) => id.split('_')[1].slice(0, 7), devices: () => 'all', medals: (id) => id };
 const WHOLE = new Set([...Object.keys(BY_KEY), 'days']); // записи с готовым ключом: два устройства могут создать одну и ту же
 const shard = (table, id) => `${table}.${BY_KEY[table] ? BY_KEY[table](String(id)) : id < 1e12 ? `o${Math.floor(id / 400)}` : new Date(id / 1000).toISOString().slice(0, 7)}`;
 
@@ -86,29 +88,35 @@ export function sync() {
   return busy;
 }
 async function round() {
+  let eaten = [];
   for (let tries = 0; tries < 6; tries++) {
     const head = await hub.head();
     if (!head) throw new Error('Хранилище пустое, хотя ключ уже был создан');
     const dirty = () => [...files].filter(([, x]) => x.dirty);
-    let tree = null;
-    if (head !== conf.head || dirty().length) {
+    let tree = null, mail = {};
+    if (head !== conf.head || dirty().length || eaten.length) {
       if (dirty().length) say('sending');
       const now = await hub.files(head);
       tree = now.tree;
       await remember(now.files);
+      mail = Object.fromEntries(Object.entries(now.files).filter(([p]) => p.startsWith('steps/')));
       if (head !== conf.head) await pull(now.files, head);
+      // Шаги с айфона приходят открытым файлом: забираем в зашифрованную таблицу, а сам файл убираем
+      for (const [path, sha] of Object.entries(mail)) if (inbox && !eaten.includes(path)) { await inbox(await hub.read(sha), path); eaten.push(path); listeners.forEach((f) => f('data')); }
     }
     // Берём на отправку то, что есть сейчас. Что изменится за это время, уйдёт следующим заходом.
     await writing;
     const batch = dirty().map(([name, x]) => ({ name, x, rows: x.rows, body: x.body }));
-    if (!batch.length) return pushBlobs();
+    const gone = Object.fromEntries(eaten.filter((p) => p in mail).map((p) => [p, null]));
+    if (!batch.length && !Object.keys(gone).length) return pushBlobs();
     try {
-      const made = await hub.commit(head, tree, Object.fromEntries(batch.map((b) => [b.x.path, b.body])));
+      const made = await hub.commit(head, tree, Object.fromEntries(batch.map((b) => [b.x.path, b.body])), gone);
       conf = { ...conf, head: made };
       const now = (await hub.files(made)).files;
       await lock(async () => { for (const b of batch) { await catchUp(b.name, b.x); b.x.sha = now[b.x.path]; if (b.x.rows === b.rows) b.x.dirty = false; await saveFile(b.name, b.x); } });
       await putMeta('conf', conf);
       await remember(now);
+      eaten = [];
       if (!dirty().length) return pushBlobs();
     } catch (e) { if (e.code !== 'conflict') throw e; await new Promise((ok) => { setTimeout(ok, 200 + Math.random() * 800); }); }
   }
@@ -215,6 +223,9 @@ export async function boot() {
   return 'open';
 }
 export async function unlock(password) { keys = await openVault(password, conf.vault); if (conf.remember) await putMeta('keys', keys); await start(); }
+// Мелкие секреты этого устройства, например вход в Spotify. На другие устройства не уходят.
+export async function secret(name, value) { if (value === undefined) { const v = await getMeta(`x-${name}`); return v ? unseal(keys, v, `x-${name}`).catch(() => null) : null; } return value === null ? delMeta(`x-${name}`) : putMeta(`x-${name}`, await seal(keys, value, `x-${name}`)); }
+export const place = () => ({ owner: conf.owner, repo: conf.repo });
 export const remembers = () => conf.remember;
 export async function setRemember(on) { conf = { ...conf, remember: on }; await putMeta('conf', conf); if (on) await putMeta('keys', keys); else await delMeta('keys'); }
 export const where = () => `${conf.owner}/${conf.repo}`;

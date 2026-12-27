@@ -57,7 +57,7 @@ async function save(f) {
     const a = h('a', { href: url, download: f.name }); document.body.append(a); a.click(); a.remove();
   } catch (e) { toast(e.message); }
 }
-export function view(list, at) {
+export function view(list, at, move) {
   let i = at, el;
   const stage = h('div.stagebox'), name = h('p.muted.small');
   const show = async () => {
@@ -66,15 +66,15 @@ export function view(list, at) {
     try { const u = await blobUrl(f.blob, f.mime); if (list[i] === f) stage.replaceChildren(isVideo(f) ? h('video', { src: u, controls: true, playsinline: true }) : h('img', { src: u, alt: f.name })); } catch (e) { stage.replaceChildren(h('p.muted', e.message)); }
   };
   const go = (n) => { i = (i + n + list.length) % list.length; show(); };
-  el = dialog('Просмотр', h('div', stage, h('div.row.wrap', { style: { marginTop: '12px' } }, list.length > 1 && [ib('chevron-left', 'Предыдущее', () => go(-1)), ib('chevron-right', 'Следующее', () => go(1))], h('div.grow', name), ib('download', 'Скачать', () => save(list[i])),
+  el = dialog('Просмотр', h('div', stage, h('div.row.wrap', { style: { marginTop: '12px' } }, list.length > 1 && [ib('chevron-left', 'Предыдущее', () => go(-1)), ib('chevron-right', 'Следующее', () => go(1))], h('div.grow', name), move && ib('folder-input', 'В папку', () => { el.close(); move(list[i]); }), ib('download', 'Скачать', () => save(list[i])),
     ib('trash-2', 'Удалить', () => { el.close(); removeRow('files', list[i].id, 'Файл удалён'); }))), { cls: 'photo' });
   el.addEventListener('keydown', (e) => { if (list.length > 1 && e.key === 'ArrowRight') go(1); if (list.length > 1 && e.key === 'ArrowLeft') go(-1); });
   show();
 }
-const openFile = (list, f) => { const pics = list.filter((x) => isPic(x) || isVideo(x)); if (pics.includes(f)) view(pics, pics.indexOf(f)); else menu(f.name, [{ ic: 'download', label: `Открыть или скачать, ${bytes(f.size)}`, run: () => save(f) }, { ic: 'pencil', label: 'Переименовать', run: () => form({ title: 'Название файла', value: f, fields: [{ name: 'name', label: 'Название', required: true }], save: async (v) => { await t('files').set(f.id, v); await S.refresh(); } }) }, { ic: 'trash-2', label: 'Удалить', danger: true, run: () => removeRow('files', f.id, 'Файл удалён') }]); };
+const openFile = (list, f, move) => { const pics = list.filter((x) => isPic(x) || isVideo(x)); if (pics.includes(f)) view(pics, pics.indexOf(f), move); else menu(f.name, [move && { ic: 'folder-input', label: 'В папку', run: () => move(f) }, { ic: 'download', label: `Открыть или скачать, ${bytes(f.size)}`, run: () => save(f) }, { ic: 'pencil', label: 'Переименовать', run: () => form({ title: 'Название файла', value: f, fields: [{ name: 'name', label: 'Название', required: true }], save: async (v) => { await t('files').set(f.id, v); await S.refresh(); } }) }, { ic: 'trash-2', label: 'Удалить', danger: true, run: () => removeRow('files', f.id, 'Файл удалён') }]); };
 
 // Сетка файлов папки
-export const grid = (list) => h('div.files', list.map((f) => h('button', { type: 'button', title: f.name, onclick: () => openFile(list, f) }, thumb(f), h('span.fn', f.name))));
+export const grid = (list, move) => h('div.files', list.map((f) => h('button', { type: 'button', title: f.name, onclick: () => openFile(list, f, move) }, thumb(f), h('span.fn', f.name))));
 // Маленькая полоска фото в строке идеи или на карточке покупки
 export const strip = (list, max = 4) => list.length > 0 && h('div.strip', list.slice(0, max).map((f) => h('button', { type: 'button', 'aria-label': `Открыть: ${f.name}`, onclick: () => openFile(list, f) }, thumb(f))), list.length > max && h('span.muted.small', `+${list.length - max}`));
 export async function filesOf(owner) { const out = {}; for (const f of await t('files').list({ owner })) (out[f.owner_id] ||= []).push(f); return out; }

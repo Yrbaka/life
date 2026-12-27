@@ -1,9 +1,11 @@
 // История: что было на самом деле. Без оценок.
-import { S, h, ib, seg, section, fmt, weekday, WD, areaIcon, areaOf, bar, today, addDays, addMonths, monday, monthEnd, monthName, toDate, short, near, dur, plural } from './ui.js';
-import { api } from './api.js';
+import { S, h, icon, ib, seg, section, fmt, weekday, WD, areaIcon, areaOf, bar, today, addDays, addMonths, monday, monthEnd, monthName, toDate, short, near, dur, plural } from './ui.js';
+import { api, t } from './api.js';
 import { perWeek, stage } from './habits.js';
 import { ladder, isRanked, rankDelta } from './ranks.js';
 import { sleepSection } from './sleep.js';
+import { stepsSection } from './steps.js';
+import { yearCard, card as thought } from './view-thoughts.js';
 
 let mode = 'week', date = null, area = '';
 const tip = h('div', { id: 'tip', hidden: true, role: 'tooltip' });
@@ -22,14 +24,45 @@ async function workSection(from, to, openDay) {
   const peak = Math.max(60, ...cols.map((c) => c.v)) * 1.08;
   return section('Работа', sum > 0 && h('span.muted.num', `в среднем ${dur(Math.round(sum / days.length))} в рабочий день`), h('div.tiles', { style: { marginBottom: '6px' } }, h('div', h('b', dur(sum)), h('span.muted', { week: 'за неделю', month: 'за месяц', year: 'за год' }[mode])), h('div', h('b', days.length), h('span.muted', 'рабочих дней'))),
     h('div.sleepchart.work', { class: `by-${mode}`, style: { '--n': cols.length } }, cols.map((c) => h('button', { type: 'button', disabled: c.off, 'aria-label': c.tip, ...hover(c.tip), onclick: c.run }, h('span.plot', c.v > 0 && h('i.full', { style: { height: `${c.v / peak * 100}%` } }, mode !== 'month' && c.v >= peak * 0.16 && h('span.num', one(c.v)))), h('small', c.label)))),
-    h('p.muted.small', 'Отдых сюда не входит. Если включал таймер, берётся его время, иначе время из плана.'));
+    h('p.muted.small', 'Отдых сюда не входит. Время берётся с таймера или то, что ты указал после галочки, иначе из плана.'));
+}
+
+// ---------- план и факт ----------
+const STATE = { full: ['Сделано', 'var(--c-blue)', 'check'], part: ['Частично', 'var(--c-yellow)', 'circle'], move: ['Перенесено', 'var(--c-violet)', 'arrow-right'], miss: ['Пропущено', 'var(--c-red)', 'x'] }, KEYS = Object.keys(STATE);
+const things = (n) => plural(n, 'занятие', 'занятия', 'занятий');
+let openDays = new Set(), allDays = false;
+async function factSection(from, to, openDay) {
+  const all = await api(`report?from=${from}&to=${to}${area ? `&area=${area}` : ''}`), list = all.filter((x) => x.state !== 'wait'), wait = all.length - list.length;
+  if (!list.length) return section('План и факт', null, h('p.empty', wait ? `Сегодня в плане ещё ${things(wait)}. Отметишь, и появится сравнение.` : 'За этот период в плане ничего не было.'));
+  const count = (l) => Object.fromEntries(KEYS.map((k) => [k, l.filter((x) => x.state === k).length])), sum = (l, f) => l.reduce((s, x) => s + (x[f] || 0), 0), c = count(list), share = Math.round((c.full + c.part) / list.length * 100);
+  const words = (n) => KEYS.filter((k) => n[k]).map((k) => `${STATE[k][0].toLowerCase()} ${n[k]}`).join(', '), stack = (n, total) => h('span.stack', { 'aria-hidden': 'true' }, KEYS.filter((k) => n[k]).map((k) => h('i', { style: { flex: n[k], background: STATE[k][1] } })), total > 0 && h('i.none', { style: { flex: total } }));
+  const keys = mode === 'year' ? Array.from({ length: 12 }, (_, i) => addMonths(from, i)) : (() => { const o = []; for (let d = from; d <= to; d = addDays(d, 1)) o.push(d); return o; })();
+  const cols = keys.map((d) => { const l = list.filter((x) => (mode === 'year' ? x.date.startsWith(d.slice(0, 7)) : x.date === d)), n = count(l), k = toDate(d).getDate(), name = mode === 'year' ? fmt(d, { month: 'long' }) : short(d); return { l, n, label: mode === 'year' ? fmt(d, { month: 'short' }).slice(0, 3) : mode === 'week' ? WD[weekday(d)] : k === 1 || k % 5 === 0 ? k : '', tip: l.length ? `${name}: ${words(n)}` : `${name}: ничего не планировал`, off: d > today(), run: () => { if (mode === 'year') { mode = 'month'; date = d; S.refresh(); } else openDay(d); } }; });
+  const peak = Math.max(1, ...cols.map((x) => x.l.length));
+  const areas = [...new Set(list.map((x) => x.area_id))].map((id) => { const l = list.filter((x) => x.area_id === id); return { id, l, n: count(l) }; }).sort((a, b) => b.l.length - a.l.length), wide = Math.max(...areas.map((a) => a.l.length));
+  const groups = [...new Set(list.map((x) => x.date))].reverse(), often = [...list.filter((x) => x.state === 'miss' || x.state === 'move').reduce((m, x) => m.set(x.title, (m.get(x.title) || 0) + 1), new Map())].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const line = (x) => h('div.li.fact', h('span.mark', { style: { '--c': STATE[x.state][1] } }, icon(STATE[x.state][2])), areaIcon(x.area_id), h('span.main', h('span.t', x.title), h('span.s', x.state === 'move' ? (x.to ? `Перенесено: ${near(x.to)}` : 'Отложено без даты') : STATE[x.state][0])), h('span.num.muted', x.state === 'full' || x.state === 'part' ? [dur(x.took), x.minutes > 0 && x.took !== x.minutes && ` из ${dur(x.minutes)}`] : x.minutes > 0 && dur(x.minutes)));
+  const dayRow = (d, i) => { const l = list.filter((x) => x.date === d), n = count(l); return h('details', { open: mode === 'week' ? i < 2 && !openDays.has(`-${d}`) || openDays.has(d) : openDays.has(d), ontoggle: (e) => { if (e.currentTarget.open) { openDays.add(d); openDays.delete(`-${d}`); } else { openDays.delete(d); openDays.add(`-${d}`); } } }, h('summary', h('span.grow', h('b', `${WD[weekday(d)]}, ${short(d)}`), h('span.muted.small', `  ${words(n)}`)), stack(n, 0)), l.map(line)); };
+  return h('div.facts', section('План и факт', h('span.muted.num', `выполнено ${share}%`),
+    h('div.tiles', { style: { marginBottom: '14px' } }, h('div', h('b.num', list.length), h('span.muted', 'было в плане')), KEYS.map((k) => h('div', h('b.num', c[k]), h('span.muted.key', { style: { '--c': STATE[k][1] } }, STATE[k][0].toLowerCase()))), h('div', h('b.num', dur(sum(list, 'took'))), h('span.muted', `сделано из ${dur(sum(list.filter((x) => x.state !== 'move'), 'minutes'))}`))),
+    h('div.halves.wide', h('div', h('div.stackchart', { class: `by-${mode}`, style: { '--n': cols.length } }, cols.map((x) => h('button', { type: 'button', disabled: x.off, 'aria-label': x.tip, ...hover(x.tip), onclick: x.run }, h('span.plot', x.l.length > 0 && h('span.pile', { style: { height: `${x.l.length / peak * 100}%` } }, KEYS.filter((k) => x.n[k]).map((k) => h('i', { style: { flex: x.n[k], background: STATE[k][1] } })))), h('small', x.label), mode !== 'month' && h('small.q.num', x.l.length ? `${x.n.full + x.n.part}/${x.l.length}` : '')))), wait > 0 && h('p.muted.small', `Сегодня ещё не отмечено: ${wait}.`)),
+      h('div', areas.map((a) => { const name = areaOf(a.id)?.name || 'Без направления'; return h('div.arow', { title: `${name}: ${words(a.n)}` }, h('span.n', areaIcon(a.id), h('span.nm', name)), h('span.fill', h('span', { style: { width: `${a.l.length / wide * 100}%` } }, stack(a.n, 0))), h('span.num.small', `${a.n.full + a.n.part} из ${a.l.length}`)); }),
+        often.length > 0 && h('p.muted.small', { style: { marginTop: '12px' } }, 'Чаще всего откладывается: ', often.map(([n, k]) => `${n} (${k})`).join(', '), '.')))),
+    mode !== 'year' && section('По дням', null, h('div.dayfacts', groups.slice(0, 7).map(dayRow)), groups.length > 7 && h('details', { open: allDays, ontoggle: (e) => { if (e.target === e.currentTarget) allDays = e.target.open; } }, h('summary.muted', `Остальные дни: ${groups.length - 7}`), h('div.dayfacts', groups.slice(7).map(dayRow)))));
+}
+async function thoughtSection(from, to) {
+  const all = (await t('thoughts').list()).filter((x) => x.date), y = from.slice(0, 4), list = all.filter((x) => x.date >= from && x.date <= to && (!area || String(x.area_id) === area));
+  if (mode === 'year') return section('Мысли', null, list.length ? yearCard(y, list) : h('p.empty', 'За этот год мыслей нет.'));
+  const best = [...list.filter((x) => x.star), ...list.filter((x) => !x.star)].slice(0, 4);
+  return section('Мысли', list.length > 0 && h('span.muted', plural(list.length, 'мысль', 'мысли', 'мыслей')), best.length ? best.map((x) => thought(x, [], true)) : h('p.empty', 'За этот период мыслей нет.'), h('a.btn.plain', { href: `#/thoughts/${y}` }, icon('folder'), `Все за ${y}`));
 }
 
 export async function historyView() {
   tip.hidden = true;
   const d = date || today();
   const [from, to] = mode === 'week' ? [monday(d), addDays(monday(d), 6)] : mode === 'month' ? [addMonths(d, 0), monthEnd(d)] : [`${d.slice(0, 4)}-01-01`, `${d.slice(0, 4)}-12-31`];
-  const [x, work, sleep] = await Promise.all([api(`stats?from=${from}&to=${to}${area ? `&area=${area}` : ''}`), !area && workSection(from, to, (d) => { location.hash = `#/today/${d}`; }), !area && sleepSection(mode, from, to, hover, (m) => { mode = 'month'; date = m; S.refresh(); })]);
+  const openMonth = (m) => { mode = 'month'; date = m; S.refresh(); };
+  const [x, facts, steps, ideas, work, sleep] = await Promise.all([api(`stats?from=${from}&to=${to}${area ? `&area=${area}` : ''}`), factSection(from, to, (d) => { location.hash = `#/today/${d}`; }), !area && stepsSection(mode, from, to, hover, openMonth), thoughtSection(from, to), !area && workSection(from, to, (d) => { location.hash = `#/today/${d}`; }), !area && sleepSection(mode, from, to, hover, openMonth)]);
   const total = x.by_area.reduce((a, r) => a + r.minutes, 0), count = x.by_area.reduce((a, r) => a + r.count, 0);
   const move = (n) => { date = mode === 'week' ? addDays(d, 7 * n) : addMonths(d, mode === 'year' ? 12 * n : n); S.refresh(); };
   const rows = (area ? x.by_title : x.by_area).filter((r) => r.minutes), days = mode === 'week' ? 7 : mode === 'year' ? Math.round((toDate(to) - toDate(from)) / 864e5) + 1 : Number(to.slice(8)), top = Math.max(1, ...rows.map((r) => r.minutes)), peak = Math.max(1, ...x.weeks.map((w) => w.minutes));
@@ -38,9 +71,11 @@ export async function historyView() {
 
   return h('div', h('div.head', h('h1', 'История'), h('div.row.wrap', filter, seg([{ value: 'week', label: 'Неделя' }, { value: 'month', label: 'Месяц' }, { value: 'year', label: 'Год' }], mode, (v) => { mode = v; S.refresh(); }))),
     h('div.row', { style: { marginBottom: '18px' } }, h('strong', mode === 'week' ? `${short(from)} – ${short(to)}` : mode === 'year' ? `${from.slice(0, 4)} год` : monthName(from)), ib('chevron-left', 'Раньше', () => move(-1), { 'data-f': 'prev' }), ib('chevron-right', 'Позже', () => move(1), { 'data-f': 'next' })),
-    h('div.tiles', h('div', h('b', dur(total)), h('span.muted', 'на занятия и отдых')), h('div', h('b', count), h('span.muted', 'выполнено')), !area && h('div', h('b', dur(x.rest.minutes)), h('span.muted', `отдых, ${plural(x.rest.days, 'день', 'дня', 'дней')}`)), !area && x.rest.empty_days > 0 && h('div', h('b', x.rest.empty_days), h('span.muted', 'дней оставлено пустыми'))),
-    !area && h('div.halves.wide', work, sleep),
+    h('div.tiles', h('div', h('b', dur(total)), h('span.muted', 'на занятия и отдых')), h('div', h('b', count), h('span.muted', 'сделано, вместе с отдыхом')), !area && h('div', h('b', dur(x.rest.minutes)), h('span.muted', `отдых, ${plural(x.rest.days, 'день', 'дня', 'дней')}`)), !area && x.rest.empty_days > 0 && h('div', h('b', x.rest.empty_days), h('span.muted', 'дней оставлено пустыми'))),
+    facts,
+    !area && h('div.halves.wide', work, sleep, steps, ideas),
     h('div.halves',
+      area && ideas,
       section(area ? 'Время по занятиям' : 'Время по направлениям', null, rows.length ? rows.map((r) => { const name = area ? r.title : areaOf(r.area_id)?.name || 'Без направления'; return h('button.hb', { type: 'button', ...hover(`${name}: ${dur(r.minutes)}, ${plural(r.count, 'занятие', 'занятия', 'занятий')}`) }, h('span.n', areaIcon(area || r.area_id), name), h('span.track', h('i', { style: { width: `calc((100% - 76px) * ${r.minutes / top})` } }), h('span.num.small', hours(r.minutes)))); }) : h('p.empty', 'За этот период отметок нет.')),
       section('Последние 8 недель', null, !x.weeks.some((w) => w.minutes) ? h('p.empty', 'График появится после первых отметок.') : h('div.colchart', x.weeks.map((w) => h('button', { type: 'button', 'aria-label': `Неделя с ${short(w.start)}: ${dur(w.minutes)}`, ...hover(`Неделя с ${short(w.start)}: ${dur(w.minutes)}, выполнено ${w.count}`) }, w.minutes === peak && h('span.num', hours(w.minutes)), h('i', { style: { height: `${(w.minutes / peak) * 130}px` } }), h('small.num', w.start.slice(8), '.', w.start.slice(5, 7)))))),
       !area && section('Куда ушло время', null, x.split.total ? [h('div.split', parts.filter((p) => p[1]).map(([n, v, c]) => h('i', { style: { background: c, flex: v }, title: `${n}: ${dur(v)}` }))), h('div.legend', parts.map(([n, v, c]) => h('span', h('i', { style: { background: c } }), `${n}, ${dur(v)}`))), h('p.muted.small', { style: { marginTop: '10px' } }, `Учтены дни, где указано свободное время: ${x.split.days}`)] : h('p.empty', 'Появится, когда укажешь свободное время на экране дня.')),

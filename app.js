@@ -17,10 +17,12 @@ import { historyView } from './view-history.js';
 import { settingsView } from './view-settings.js';
 import { folderView } from './view-folder.js';
 import { gymView } from './view-gym.js';
+import { thoughtsView, unsaved } from './view-thoughts.js';
+import { startMusic } from './music.js';
 
-const VIEWS = { today: todayView, calendar: calendarView, areas: areasView, area: areaView, goals: goalsView, habits: habitsView, lists: listsView, history: historyView, settings: settingsView, folder: folderView, gym: gymView };
+const VIEWS = { today: todayView, calendar: calendarView, areas: areasView, area: areaView, goals: goalsView, habits: habitsView, lists: listsView, history: historyView, settings: settingsView, folder: folderView, gym: gymView, thoughts: thoughtsView };
 // путь, подпись, иконка, есть ли в нижней панели телефона
-const NAV = [['today', 'Сегодня', 'sun', 1], ['calendar', 'Календарь', 'calendar-days', 1], ['habits', 'Привычки', 'repeat', 1], ['areas', 'Направления', 'layers'], ['goals', 'Цели', 'target'], ['gym', 'Зал', 'dumbbell'], ['lists', 'Входящие', 'inbox'], ['history', 'История', 'chart-column'], ['settings', 'Настройки', 'settings']];
+const NAV = [['today', 'Сегодня', 'sun', 1], ['calendar', 'Календарь', 'calendar-days', 1], ['habits', 'Привычки', 'repeat', 1], ['areas', 'Направления', 'layers'], ['goals', 'Цели', 'target'], ['gym', 'Зал', 'dumbbell'], ['thoughts', 'Мысли', 'feather'], ['lists', 'Входящие', 'inbox'], ['history', 'История', 'chart-column'], ['settings', 'Настройки', 'settings']];
 const HOME = { area: 'areas', folder: 'areas' }; // экран -> раздел, к которому он относится
 const main = document.getElementById('main'), nav = document.getElementById('nav');
 let turn = 0, sliding = false;
@@ -103,7 +105,7 @@ async function updates() {
   if (reg) setInterval(() => { if (!document.hidden) reg.update().catch(() => {}); }, 60000);
   if (reg) document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
 }
-setInterval(() => { if (fresh && quiet() && status.state !== 'sending') { try { sessionStorage.setItem('life-updated', '1'); } catch { /* не страшно */ } location.reload(); } }, 1500);
+setInterval(() => { if (fresh && quiet() && !unsaved() && status.state !== 'sending') { try { sessionStorage.setItem('life-updated', '1'); } catch { /* не страшно */ } location.reload(); } }, 1500);
 
 // ---------- напоминания ----------
 // Работают, пока приложение открыто. Каждое напоминание показывается на устройстве один раз.
@@ -131,7 +133,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyN') { e.preventDefault(); quickAdd(); }
 });
 
-async function enter() { gate = null; if (!location.hash || location.hash.startsWith('#c=')) history.replaceState(null, '', '#/today'); await render(true); sync(); remind(); startDevices(); }
+async function enter() { gate = null; if (!location.hash || location.hash.startsWith('#c=')) history.replaceState(null, '', '#/today'); await render(true); sync(); remind(); startDevices(); startMusic(); }
 async function begin() {
   updates();
   let state;
