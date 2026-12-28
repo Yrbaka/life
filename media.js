@@ -79,14 +79,16 @@ export const grid = (list, move) => h('div.files', list.map((f) => h('button', {
 export const strip = (list, max = 4) => list.length > 0 && h('div.strip', list.slice(0, max).map((f) => h('button', { type: 'button', 'aria-label': `Открыть: ${f.name}`, onclick: () => openFile(list, f) }, thumb(f))), list.length > max && h('span.muted.small', `+${list.length - max}`));
 export async function filesOf(owner) { const out = {}; for (const f of await t('files').list({ owner })) (out[f.owner_id] ||= []).push(f); return out; }
 
+// Снимок, который ещё не сохранён: посмотреть крупно до записи
+function peek(x) { const video = /^video\//.test(x.file.type); dialog('Просмотр', h('div', h('div.stagebox', video ? h('video', { src: x.url, controls: true, playsinline: true }) : h('img', { src: x.url, alt: x.file.name || 'Фото' })), h('p.muted.small', { style: { marginTop: '10px' } }, `${x.file.name || 'Скриншот'}, ${bytes(x.file.size)}. Ещё не сохранено.`)), { cls: 'photo' }); }
 // Поле «Фото» в окне: новые снимки прикрепятся после сохранения записи
 export function photoField(owner, row, have = []) {
   let fresh = [], gone = new Set();
   const box = h('div.photos');
-  const draw = () => box.replaceChildren(...have.filter((f) => !gone.has(f)).map((f) => cell(thumb(f), () => gone.add(f))), ...fresh.map((x) => cell(h('span.thumb', x.url ? h('img', { src: x.url, alt: '' }) : icon('file-text')), () => { fresh = fresh.filter((y) => y !== x); })),
+  const draw = () => box.replaceChildren(...have.filter((f) => !gone.has(f)).map((f) => cell(thumb(f), () => gone.add(f), () => { const l = have.filter((y) => !gone.has(y)); view(l, l.indexOf(f)); })), ...fresh.map((x) => cell(h('span.thumb', !x.url ? icon('file-text') : /^video/.test(x.file.type) ? h('video', { src: x.url, muted: true, preload: 'metadata' }) : h('img', { src: x.url, alt: '' })), () => { fresh = fresh.filter((y) => y !== x); }, x.url && (() => peek(x)))),
     h('button.addphoto', { type: 'button', onclick: async () => add(await pick({ accept: 'image/*,video/mp4,video/webm' })) }, icon('image'), h('small', 'Фото')));
-  const cell = (el, off) => h('span.cell', el, h('button', { type: 'button', 'aria-label': 'Убрать фото', onclick: () => { off(); draw(); } }, icon('x')));
-  const add = (list) => { fresh.push(...list.map((file) => ({ file, url: /^image\//.test(file.type) ? URL.createObjectURL(file) : null }))); draw(); };
+  const cell = (el, off, look) => h('span.cell', look ? h('button.look', { type: 'button', 'aria-label': 'Посмотреть крупно', onclick: look }, el) : el, h('button.off', { type: 'button', 'aria-label': 'Убрать фото', onclick: () => { off(); draw(); } }, icon('x')));
+  const add = (list) => { fresh.push(...list.map((file) => ({ file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null }))); draw(); };
   draw();
   return { files: () => fresh.map((x) => x.file), field: { name: '_photos', label: 'Фото', type: 'custom', spread: true, make: () => ({ el: box, get: () => ({}) }) }, box, add, any: () => fresh.length > 0,
     commit: async (id) => { for (const f of gone) await t('files').del(f.id); if (fresh.length) await attach(owner, id, fresh.map((x) => x.file)); fresh.forEach((x) => x.url && URL.revokeObjectURL(x.url)); } };

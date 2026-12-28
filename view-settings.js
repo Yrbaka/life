@@ -9,6 +9,7 @@ import { sceneSettings } from './scene.js';
 import { pingList } from './pings.js';
 import { stepsGuide, mailNote } from './steps.js';
 import { musicSettings } from './music.js';
+import { botSettings } from './telegram.js';
 import { importFile, passwordAsk, showInvite } from './setup.js';
 
 const save = (data) => act(() => api('settings', 'PATCH', data));
@@ -68,12 +69,14 @@ export async function settingsView() {
         field('currency', 'Валюта в покупках'))),
       section('Фон «Сегодня» и время года', null, sceneSettings()),
       section('Сколько времени обычно есть, часов', null, h('p.muted.small', { style: { marginBottom: '12px' } }, 'Подставляется, когда выбираешь силы на экране дня.'), h('div.three', hoursField('t_high', 'Много сил'), hoursField('t_normal', 'Обычно'), hoursField('t_low', 'Мало сил'))),
-      section('После галочки', null, check('ask_time', 'Спрашивать, сколько минут сделал на самом деле')),
+      section('Большие часы', null, check('clock', 'Показывать на «Сегодня»')),
+      section('После галочки', null, check('ask_time', 'Спрашивать, сколько минут сделал на самом деле'), h('p.muted.small', { style: { margin: '12px 0 8px' } }, 'Как выглядит сделанное в полосе дня'), seg([{ value: 'check', label: 'Зелёное с галочкой' }, { value: 'green', label: 'Просто зелёное' }, { value: 'off', label: 'Как раньше' }], S.settings.done_look, (done_look) => save({ done_look }), { 'aria-label': 'Вид сделанного' })),
       section('Сон', null, h('div', { style: { maxWidth: '220px' } }, hoursField('sleep_goal', 'Сколько часов хочешь спать'))),
       section('Напоминания', null, await pingList(), check('n_pings', 'Мои напоминания'), check('n_events', 'События календаря'), check('n_deadlines', 'Сроки дел, накануне и в тот же день'), check('n_habits', 'Привычки, где указано время'), check('n_plan', 'Занятия плана, где указано время'), h('div', { style: { margin: '12px 0' } }, field('deadline_time', 'Во сколько напоминать о сроках', { type: 'time' })), permission(), h('p.muted.small', { style: { marginTop: '8px' } }, 'Когда LIFE закрыт, сам он напомнить не может. Для этого добавь напоминания в календарь телефона.'), h('p.muted.small', { style: { marginTop: '8px' } }, 'О незакрытых делах без времени LIFE не напоминает.'))),
     h('div',
       devices(),
       section('Шаги с айфона', null, h('div', { style: { maxWidth: '220px' } }, field('steps_goal', 'Цель на день', { type: 'number', min: 1000, max: 100000, step: 500 })), mailNote(), btn('Как подключить', stepsGuide, { ic: 'smartphone', style: { marginTop: '10px' } })),
+      section('Бот в Telegram', null, botSettings()),
       section('Музыка', null, musicSettings()),
       medals(),
       section('Копия', null, h('p.muted', { style: { marginBottom: '14px' } }, 'Копия нужна на случай, если потеряешь пароль или доступ к GitHub. Она не зашифрована: храни её там, где никто не увидит. Фото и файлы в копию не входят, они есть в хранилище и на устройствах.'),

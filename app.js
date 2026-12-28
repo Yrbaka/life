@@ -10,20 +10,23 @@ import { brand, drawScene } from './scene.js';
 import { todayView } from './view-today.js';
 import { calendarView } from './view-calendar.js';
 import { areasView, areaView } from './view-areas.js';
-import { goalsView } from './view-goals.js';
+import { goalsView, goalView } from './view-goals.js';
 import { habitsView } from './view-habits.js';
 import { listsView } from './view-lists.js';
 import { historyView } from './view-history.js';
 import { settingsView } from './view-settings.js';
 import { folderView } from './view-folder.js';
 import { gymView } from './view-gym.js';
-import { thoughtsView, unsaved } from './view-thoughts.js';
+import { thoughtsView, thoughtView } from './view-thoughts.js';
+import { unsaved, flush } from './page.js';
+import { pageView } from './stuff.js';
 import { startMusic } from './music.js';
+import { startBot } from './telegram.js';
 
-const VIEWS = { today: todayView, calendar: calendarView, areas: areasView, area: areaView, goals: goalsView, habits: habitsView, lists: listsView, history: historyView, settings: settingsView, folder: folderView, gym: gymView, thoughts: thoughtsView };
+const VIEWS = { today: todayView, calendar: calendarView, areas: areasView, area: areaView, goals: goalsView, habits: habitsView, lists: listsView, history: historyView, settings: settingsView, folder: folderView, gym: gymView, thoughts: thoughtsView, thought: thoughtView, page: pageView, goal: goalView };
 // путь, подпись, иконка, есть ли в нижней панели телефона
 const NAV = [['today', 'Сегодня', 'sun', 1], ['calendar', 'Календарь', 'calendar-days', 1], ['habits', 'Привычки', 'repeat', 1], ['areas', 'Направления', 'layers'], ['goals', 'Цели', 'target'], ['gym', 'Зал', 'dumbbell'], ['thoughts', 'Мысли', 'feather'], ['lists', 'Входящие', 'inbox'], ['history', 'История', 'chart-column'], ['settings', 'Настройки', 'settings']];
-const HOME = { area: 'areas', folder: 'areas' }; // экран -> раздел, к которому он относится
+const HOME = { area: 'areas', folder: 'areas', page: 'areas', thought: 'thoughts', goal: 'goals' }; // экран -> раздел, к которому он относится
 const main = document.getElementById('main'), nav = document.getElementById('nav');
 let turn = 0, sliding = false;
 
@@ -50,6 +53,8 @@ async function render(moved = false) {
   if (gate) { nav.replaceChildren(); document.body.classList.add('gate'); main.replaceChildren(gate()); return; }
   document.body.classList.remove('gate');
   const my = ++turn;
+  await flush(); // недописанная страница сохраняется раньше, чем откроется другой экран
+  if (my !== turn) return;
   const [name = '', ...args] = location.hash.replace(/^#\/?/, '').split('/');
   try {
     const boot = await api('boot');
@@ -61,6 +66,7 @@ async function render(moved = false) {
     const [view, inbox] = await Promise.all([VIEWS[section](args.filter(Boolean)), t('tasks').list({ inbox: 1, done: 0 })]);
     if (my !== turn) return; // пока грузили, открыли другой экран
     const focus = document.activeElement?.dataset?.f, y = scrollY;
+    if (!['thought', 'page'].includes(section)) document.body.classList.remove('zen');
     drawNav(section, inbox.length);
     main.replaceChildren(view);
     drawScene(section === 'today');
@@ -133,7 +139,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyN') { e.preventDefault(); quickAdd(); }
 });
 
-async function enter() { gate = null; if (!location.hash || location.hash.startsWith('#c=')) history.replaceState(null, '', '#/today'); await render(true); sync(); remind(); startDevices(); startMusic(); }
+async function enter() { gate = null; if (!location.hash || location.hash.startsWith('#c=')) history.replaceState(null, '', '#/today'); await render(true); sync(); remind(); startDevices(); startMusic(); startBot(); }
 async function begin() {
   updates();
   let state;

@@ -5,7 +5,7 @@ import { perWeek, stage } from './habits.js';
 import { ladder, isRanked, rankDelta } from './ranks.js';
 import { sleepSection } from './sleep.js';
 import { stepsSection } from './steps.js';
-import { yearCard, card as thought } from './view-thoughts.js';
+import { yearCard, thoughtRows } from './view-thoughts.js';
 
 let mode = 'week', date = null, area = '';
 const tip = h('div', { id: 'tip', hidden: true, role: 'tooltip' });
@@ -54,7 +54,7 @@ async function thoughtSection(from, to) {
   const all = (await t('thoughts').list()).filter((x) => x.date), y = from.slice(0, 4), list = all.filter((x) => x.date >= from && x.date <= to && (!area || String(x.area_id) === area));
   if (mode === 'year') return section('Мысли', null, list.length ? yearCard(y, list) : h('p.empty', 'За этот год мыслей нет.'));
   const best = [...list.filter((x) => x.star), ...list.filter((x) => !x.star)].slice(0, 4);
-  return section('Мысли', list.length > 0 && h('span.muted', plural(list.length, 'мысль', 'мысли', 'мыслей')), best.length ? best.map((x) => thought(x, [], true)) : h('p.empty', 'За этот период мыслей нет.'), h('a.btn.plain', { href: `#/thoughts/${y}` }, icon('folder'), `Все за ${y}`));
+  return section('Мысли', list.length > 0 && h('span.muted', plural(list.length, 'мысль', 'мысли', 'мыслей')), best.length ? thoughtRows(best) : h('p.empty', 'За этот период мыслей нет.'), h('a.btn.plain', { href: `#/thoughts/${y}` }, icon('folder'), `Все за ${y}`));
 }
 
 export async function historyView() {

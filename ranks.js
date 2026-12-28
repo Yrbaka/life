@@ -48,7 +48,7 @@ export function rankDelta(g) {
 
 // Поле формы: два звания, «сейчас» и «цель». Нажал на ступень, или ввёл точные Elo/MMR.
 export function rankField(row) {
-  return { name: 'rank', type: 'custom', spread: true, show: (v) => v.scale !== 'percent', make: () => {
+  return { name: 'rank', type: 'custom', spread: true, show: (v) => !!SCALES[v.scale], make: () => {
     const kept = SCALES[row?.scale] ? { [row.scale]: { rank_now: row.rank_now, rank_to: row.rank_to } } : {};
     let scale = null, side = 'rank_now';
     const box = h('div.ranks');

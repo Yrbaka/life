@@ -127,6 +127,8 @@ function control(f, value) {
     }, multi ? WD[v] : f.type === 'icon' ? icon(v) : h('span.dot', { style: { '--c': `var(--c-${v})` } }))));
     return { el, get: () => [...chosen].sort().join(',') };
   }
+  // Дробные числа: и запятая, и точка, без подсказок браузера про шаг
+  if (f.type === 'decimal') { const el = h('input', { id, type: 'text', inputmode: 'decimal', value: value == null ? '' : String(value).replace('.', ','), placeholder: f.placeholder, required: f.required, pattern: '\\s*\\d+([.,]\\d+)?\\s*', title: 'Число, например 81,25', autocomplete: 'off' }); return { el, get: () => el.value.trim().replace(',', '.') || null }; }
   const el = h('input', { id, type: f.type || 'text', value: value ?? '', placeholder: f.placeholder, required: f.required, min: f.min, max: f.max, step: f.type === 'number' ? f.step || 'any' : null, inputmode: f.type === 'number' ? 'decimal' : null, autocomplete: 'off', maxlength: f.type ? null : 300 });
   return { el, get: () => el.value || (f.type ? null : '') };
 }

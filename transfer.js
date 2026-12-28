@@ -50,7 +50,7 @@ export async function replaceAll(tables) {
   change.push({ table: 'settings', id: 'seeded', set: { value: '1' } });
   await write(change);
 }
-export const copy = () => JSON.stringify({ life: 1, saved: new Date().toISOString(), tables: Object.fromEntries(ALL_TABLES.map((t) => [t, Object.fromEntries(table(t))])) });
+export const copy = () => JSON.stringify({ life: 1, saved: new Date().toISOString(), tables: Object.fromEntries(ALL_TABLES.map((t) => [t, Object.fromEntries([...table(t)].filter(([k]) => t !== 'settings' || !String(k).startsWith('tg_')))])) });
 export const isEmpty = () => !table('settings').has('seeded');
 
 const START = [

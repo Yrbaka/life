@@ -125,13 +125,14 @@ export function openEvent(ev) {
   ]);
 }
 
+const guess = (id) => { const s = guessScale(id); return s === 'percent' ? 'steps' : s; };
 export function goalForm(row, extra = {}) {
   const value = row || { start_date: today(), status: 'active', ...extra };
   let picked = value.scale; // пока не выбрано руками, вид прогресса подсказывает направление
-  const el = form({ title: row ? 'Цель' : 'Новая цель', value: { ...value, scale: picked || guessScale(value.area_id) }, fields: [
-    { name: 'title', label: 'Какой результат хочешь', required: true, placeholder: 'Пожать 100 кг' }, areaField(),
+  const el = form({ title: row ? 'Цель' : 'Новая цель', value: { ...value, scale: picked || (row ? 'percent' : guess(value.area_id)) }, fields: [
+    { name: 'title', label: 'Какой результат хочешь', required: true, placeholder: 'Пожать 100 кг' }, { name: 'why', label: 'Зачем мне это', placeholder: 'Чтобы чувствовать себя сильнее' }, areaField(),
     { name: 'start_date', label: 'Начало', type: 'date', half: true }, { name: 'due_date', label: 'Желаемый срок', type: 'date', half: true },
-    { name: 'scale', label: 'Чем измерять', type: 'select', options: [...Object.entries(SCALES).map(([k, s]) => [k, s.label]), ['percent', 'Проценты']], show: (v) => v.scale !== 'percent' || guessScale(v.area_id) !== 'percent' },
+    { name: 'scale', label: 'Чем измерять', type: 'select', options: [...Object.entries(SCALES).map(([k, s]) => [k, s.label]), ['steps', 'Этапы, считается само'], ['percent', 'Проценты, двигаю сам']] },
     rankField(value),
     { name: 'progress', label: 'Прогресс', type: 'range', half: true, show: (v) => v.scale === 'percent' }, { name: 'status', label: 'Статус', type: 'select', half: true, options: STATUS },
     { name: 'description', label: 'Описание', type: 'textarea' },
@@ -140,11 +141,14 @@ export function goalForm(row, extra = {}) {
       delete v.progress; // считается сервером по Elo или MMR
       if (v.rank_now == null || v.rank_to == null) throw new Error(v.rank_now == null ? 'Выбери, какое звание сейчас' : 'Выбери, какое звание хочешь');
     }
-    await saver('goals', row)(v);
-  }, remove: row && (async () => { if (await ask('Удалить цель?', `«${row.title}» удалится вместе с этапами. Проекты и дела останутся.`, 'Удалить')) act(() => t('goals').del(row.id)); }) });
+    if (v.status === 'done' && !row?.finished) v.finished = today();
+    if (v.status !== 'done') v.finished = null;
+    const g = row ? await t('goals').set(row.id, v) : await t('goals').add({ ...extra, ...v });
+    if (row) await S.refresh(); else location.hash = `#/goal/${g.id}`;
+  }, remove: row && (async () => { if (await ask('Удалить цель?', `«${row.title}» удалится вместе с этапами. Проекты и дела останутся.`, 'Удалить')) { if (location.hash === `#/goal/${row.id}`) location.hash = '#/goals'; act(() => t('goals').del(row.id)); } }) });
   const scale = el.querySelector('#f-scale'), area = el.querySelector('#f-area_id');
   scale.addEventListener('input', () => { picked = scale.value; });
-  area.addEventListener('input', () => { if (!picked) scale.value = guessScale(area.value); });
+  area.addEventListener('input', () => { if (!picked) { scale.value = guess(area.value); scale.dispatchEvent(new Event('input', { bubbles: true })); picked = null; } });
 }
 export async function projectForm(row, extra = {}) {
   const goals = await t('goals').list();

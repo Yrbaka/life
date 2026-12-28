@@ -2,7 +2,7 @@
 import { S, h, btn, ib, icon, tick, section, form, menu, toast, today, addDays, near, short, WD, weekday, mins } from './ui.js';
 import { api, t, act, removeRow } from './api.js';
 
-export const weightForm = (date = today(), value) => form({ title: `Вес, ${near(date)}`, value: { value, date }, action: 'Записать', fields: [{ name: 'value', label: 'Сколько, кг', type: 'number', min: 20, max: 400, step: 0.1, required: true, half: true }, { name: 'date', label: 'День', type: 'date', required: true, half: true }],
+export const weightForm = (date = today(), value) => form({ title: `Вес, ${near(date)}`, value: { value, date }, action: 'Записать', fields: [{ name: 'value', label: 'Сколько, кг', type: 'decimal', placeholder: '81,25', required: true, half: true }, { name: 'date', label: 'День', type: 'date', required: true, half: true }],
   save: async (v) => { await api(`weights/${v.date}`, 'PUT', { value: v.value }); await S.refresh(); toast('Вес записан'); }, remove: value != null && (() => act(() => api(`weights/${date}`, 'PUT', { value: null }))) });
 
 const when = (x) => (x.period === 'daily' || (x.period === 'days' && x.weekdays.length === 13) ? 'каждый день' : x.period === 'days' ? x.weekdays.split(',').filter(Boolean).map((d) => WD[d]).join(', ') : x.date ? near(x.date) : '');

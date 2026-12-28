@@ -31,7 +31,8 @@ function overload(items, free) {
   const edge = items.find((i) => (t0 += i.minutes) > free);
   return { extra, free, used, edge, heavy: extra > 60 || extra > free * 0.2, at: free / used * 100 };
 }
-const block = (i) => h('div.b', { class: `${i.done ? 'done' : ''} ${isRest(i) ? 'rest' : ''}`, title: `${i.title}, ${dur(i.minutes)}${isRest(i) ? ', отдых' : ''}`, style: { '--c': colorFor(i), flexGrow: i.minutes } }, icon(areaOf(i.area_id)?.icon || (isRest(i) ? 'coffee' : 'circle')), h('span', i.title));
+const look = () => S.settings.done_look;
+const block = (i) => h('div.b', { class: `${i.done ? 'done' : ''} ${i.done && look() !== 'off' ? 'won' : ''} ${isRest(i) ? 'rest' : ''}`, title: `${i.title}, ${dur(i.minutes)}${isRest(i) ? ', отдых' : ''}${i.done ? ', сделано' : ''}`, style: { '--c': colorFor(i), flexGrow: i.minutes } }, icon(areaOf(i.area_id)?.icon || (isRest(i) ? 'coffee' : 'circle')), h('span', i.title), !!i.done && look() === 'check' && h('i.ok', icon('check')));
 // Дела занимают рабочее время, отдых стоит рядом отдельной зелёной группой
 function dayline(all, free, warn) {
   const work = all.filter((i) => !isRest(i)), rest = all.filter((i) => isRest(i) && i.minutes);
@@ -60,7 +61,7 @@ function balance(all, free) {
 const pad = (n) => String(n).padStart(2, '0');
 const mmss = (s) => `${s >= 3600 ? `${Math.floor(s / 3600)}:` : ''}${s >= 3600 ? pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
 const live = (x) => h('span.num.live', { 'data-from': x.started, 'data-spent': x.spent || 0 }, mmss(ticking(x)));
-setInterval(() => { for (const el of document.querySelectorAll('.live[data-from]')) { const s = Number(el.dataset.spent) + (Date.now() - Number(el.dataset.from)) / 1000; el.textContent = el.dataset.as === 'dur' ? dur(Math.floor(s / 60)) : mmss(s); } }, 1000);
+setInterval(() => { const c = document.querySelector('.clock'), d = new Date(), now = `${pad(d.getHours())}:${pad(d.getMinutes())}`; if (c && c.textContent !== now) c.textContent = now; for (const el of document.querySelectorAll('.live[data-from]')) { const s = Number(el.dataset.spent) + (Date.now() - Number(el.dataset.from)) / 1000; el.textContent = el.dataset.as === 'dur' ? dur(Math.floor(s / 60)) : mmss(s); } }, 1000);
 // x: пункт плана или событие. У события отметка появляется при первом запуске.
 function timer(x, date, event) {
   if (date !== today() || isRest(x)) return null;
@@ -118,6 +119,7 @@ export async function todayView([date = today()]) {
   const tickItem = async (i) => { const was = known(i); if (await act(() => t('plan_items').set(i.id, { done: i.done ? 0 : 1 })) && !i.done && !isRest(i) && wants(i.minutes)) askTook({ title: i.title, plan: i.minutes, value: was, save: (m) => setSpent(i.id, m) }); };
   const tickEvent = async (e) => { const was = known(e), r = await act(() => api(`event-done/${e.id}/${date}`, 'PUT', { done: !e.done })); if (r?.id && !e.done && !isRest(e) && wants(e.length)) askTook({ title: e.title, plan: e.length, value: was, save: (m) => setSpent(r.id, m) }); };
   const tickHabit = async (x) => { if (await act(() => api(`habit-logs/${x.id}/${date}`, 'PUT', { done: !x.done })) && !x.done && !x.auto && wants(x.minutes)) askTook({ title: x.title, plan: x.minutes, save: (m) => act(() => api(`habit-logs/${x.id}/${date}`, 'PUT', m > 0 ? { done: 1, minutes: m } : { done: 0 })) }); };
+  const time = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }, clockBox = isToday && S.settings.clock === '1' && h('div.clock.num', { role: 'timer', 'aria-label': 'Время' }, time());
   const go = (n) => { location.hash = `#/today/${addDays(date, n)}`; };
   const swap = async (i, n) => { const order = [...items]; const at = order.indexOf(i); [order[at], order[at + n]] = [order[at + n], order[at]]; await act(() => Promise.all(order.map((x, k) => t('plan_items').set(x.id, { sort: k })))); };
   const itemMenu = (i) => menu(i.title, [
@@ -140,7 +142,7 @@ export async function todayView([date = today()]) {
     picker(date, day.energy);
   };
 
-  return h('div.today', h('div.hero', brand(),
+  return h('div.today', h('div.hero', brand(), clockBox,
     h('div.head', { style: { marginBottom: '8px' } }, h('h1', `${dayName(date)}, ${long(date)}`), !isToday && h('a.btn', { href: '#/today' }, 'Сегодня'),
       h('div.row', { style: { gap: 0 } }, ib('chevron-left', 'Предыдущий день', () => go(-1), { 'data-f': 'prev' }), ib('chevron-right', 'Следующий день', () => go(1), { 'data-f': 'next' }), ib('image', 'Сменить фон', sceneDialog))),
     h('p.muted', isToday ? `${hello}${S.settings.name ? `, ${S.settings.name}` : ''}. ` : '', status),

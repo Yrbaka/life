@@ -21,7 +21,7 @@ const rank = integer(0, 20000, true);
 const TABLES = {
   areas: { name: ['', title], icon: ['circle', text(40)], color: ['blue', text(20)], description: ['', text(2000)], goal_text: ['', text(500)], is_rest: [0, flag], hidden: [0, flag], sort: [0, integer(0, 9999)] },
   activities: { rest: [0, flag], area_id: [null, ref], title: ['', title], minutes: [30, minutes], effort: [2, integer(1, 3)] },
-  goals: { area_id: [null, ref], title: ['', title], description: ['', text(5000)], start_date: [null, day()], due_date: [null, day()], progress: [0, integer(0, 100)], status: ['active', status], scale: [null, (v) => v && choice('percent', 'faceit', 'dota')(v)], rank_now: [null, rank], rank_to: [null, rank] },
+  goals: { area_id: [null, ref], title: ['', title], description: ['', text(5000)], start_date: [null, day()], due_date: [null, day()], progress: [0, integer(0, 100)], status: ['active', status], scale: [null, (v) => v && choice('percent', 'steps', 'faceit', 'dota')(v)], rank_now: [null, rank], rank_to: [null, rank], why: ['', text(500)], finished: [null, day()] },
   projects: { area_id: [null, ref], goal_id: [null, ref], title: ['', title], description: ['', text(5000)], status: ['active', status] },
   steps: { goal_id: [null, ref], project_id: [null, ref], title: ['', title], done: [0, flag] },
   tasks: { area_id: [null, ref], goal_id: [null, ref], title: ['', text(200000, true)], note: ['', text(200000)], due_date: [null, day()], inbox: [0, flag], done: [0, flag], created: [null, day()] },
@@ -31,21 +31,21 @@ const TABLES = {
   event_skips: { event_id: [null, ref], date: [null, day(false)] },
   habits: { title: ['', title], area_id: [null, ref], period: ['daily', choice('daily', 'week', 'days')], target: [3, integer(1, 7)], weekdays: ['', weekdays], remind_at: [null, clock], minutes: [null, integer(0, 1440, true)], auto: [0, flag], archived: [0, flag] },
   materials: { area_id: [null, ref], title: ['', title], kind: ['link', choice('book', 'video', 'link', 'notes')], url: ['', text(2000)], folder_id: [null, ref], text: ['', text(500000)], done: [0, flag] },
-  thoughts: { date: [null, day()], text: ['', text(500000, true)], star: [0, flag], area_id: [null, ref], at: [null, clock], created: [null, day()] },
+  thoughts: { date: [null, day()], title: ['', text(300)], text: ['', text(500000)], star: [0, flag], area_id: [null, ref], at: [null, clock], created: [null, day()] },
   notes: { area_id: [null, ref], text: ['', text(200000, true)], created: [null, day()] },
   metrics: { area_id: [null, ref], title: ['', title], unit: ['', text(30)], target: [null, number] },
   folders: { area_id: [null, ref], parent_id: [null, ref], title: ['', title], note: ['', text(20000)], progress: [0, integer(0, 100)], sort: [0, integer(0, 9999)] },
   // Фото и файлы: сами байты лежат отдельно, здесь только подпись и к чему прикреплено
-  files: { owner: ['folder', choice('folder', 'areas', 'tasks', 'purchases', 'thoughts', 'bg')], owner_id: [null, ref], name: ['', text(200)], mime: ['', text(100)], size: [0, integer(0, 2 ** 40)], blob: ['', text(64)] },
-  // work_*: рабочий вес, с которым занимаешься сейчас
-  lifts: { title: ['', title], sort: [0, integer(0, 9999)], archived: [0, flag], work: [null, number], work_reps: [null, integer(1, 1000, true)], work_times: [null, integer(1, 50, true)] },
+  files: { owner: ['folder', choice('folder', 'areas', 'tasks', 'purchases', 'thoughts', 'materials', 'goals', 'bg')], owner_id: [null, ref], name: ['', text(200)], mime: ['', text(100)], size: [0, integer(0, 2 ** 40)], blob: ['', text(64)] },
+  // work_*: рабочий вес, с которым занимаешься сейчас. work_reps_to: верх диапазона «8–10». kind пустой: угадываем по названию
+  lifts: { title: ['', title], sort: [0, integer(0, 9999)], archived: [0, flag], work: [null, number], work_reps: [null, integer(1, 1000, true)], work_times: [null, integer(1, 50, true)], work_reps_to: [null, integer(1, 1000, true)], kind: ['', choice('', 'weight', 'cardio')], work_min: [null, number], work_km: [null, number], step: [null, number], goal: [null, number], goal_date: [null, day()], aim: [null, number], aim_reps: [null, integer(1, 1000, true)], aim_week: [null, day()] },
   // Тренировка по расписанию. event_id: повторяющееся событие в календаре, созданное из неё
   workouts: { title: ['', title], weekdays: ['', weekdays], start: [null, clock], minutes: [60, minutes], area_id: [null, ref], note: ['', text(5000)], event_id: [null, ref], sort: [0, integer(0, 9999)] },
   workout_lifts: { workout_id: [null, ref], lift_id: [null, ref], sort: [0, integer(0, 9999)] },
   // Рацион: приёмы пищи, которые повторяются каждый день. Цифры на весь приём
   diet: { title: ['', title], hint: ['', text(200)], text: ['', text(5000)], kcal: [null, number], p: [null, number], f: [null, number], c: [null, number], sort: [0, integer(0, 9999)] },
   pings: { title: ['', title], time: ['09:00', clock], period: ['daily', choice('daily', 'days', 'once')], weekdays: ['', weekdays], date: [null, day()], kind: ['', choice('', 'weight')], off: [0, flag] },
-  sets: { lift_id: [null, ref], date: [null, day(false)], weight: [0, number], reps: [1, integer(1, 1000)], times: [1, integer(1, 50)] },
+  sets: { lift_id: [null, ref], date: [null, day(false)], weight: [0, number], reps: [1, integer(1, 1000)], times: [1, integer(1, 50)], reps_to: [null, integer(1, 1000, true)], minutes: [null, number], km: [null, number], record: [0, flag], fail: [0, flag] },
   foods: { title: ['', title], kcal: [0, number], p: [0, number], f: [0, number], c: [0, number], grams: [100, integer(1, 5000)] },
   meals: { date: [null, day(false)], title: ['', title], grams: [100, integer(1, 5000)], kcal: [0, number], p: [0, number], f: [0, number], c: [0, number], diet_id: [null, ref], whole: [0, flag], note: ['', text(5000)] },
   metric_logs: { metric_id: [null, ref], date: [null, day(false)], value: [null, number] },
@@ -59,7 +59,7 @@ const LINKS = {
   goals: [['goal_log', 'goal_id', 1], ['rank_log', 'goal_id', 1], ['steps', 'goal_id', 1], ['projects', 'goal_id'], ['tasks', 'goal_id'], ['plan_items', 'goal_id']],
   projects: [['steps', 'project_id', 1]], events: [['event_skips', 'event_id', 1], ['plan_items', 'event_id'], ['workouts', 'event_id']], tasks: [['plan_items', 'task_id']], activities: [['plan_items', 'activity_id']], metrics: [['metric_logs', 'metric_id', 1]], folders: [['folders', 'parent_id', 1], ['materials', 'folder_id', 1]], lifts: [['sets', 'lift_id', 1], ['workout_lifts', 'lift_id', 1]], workouts: [['workout_lifts', 'workout_id', 1]], diet: [['meals', 'diet_id']],
 };
-export const DEFAULTS = { name: '', theme: 'dark', accent: 'energy', start: 'today', currency: '₴', n_events: '1', n_deadlines: '1', n_habits: '1', n_plan: '1', deadline_time: '10:00', t_high: '480', t_normal: '300', t_low: '150', sleep_goal: '480', season: 'auto', bg: 'season', bg_dim: '25', steps_goal: '8000', ask_time: '1', n_pings: '1', sp_client: '',
+export const DEFAULTS = { name: '', theme: 'dark', accent: 'energy', start: 'today', currency: '₴', n_events: '1', n_deadlines: '1', n_habits: '1', n_plan: '1', deadline_time: '10:00', t_high: '480', t_normal: '300', t_low: '150', sleep_goal: '480', season: 'auto', bg: 'season', bg_dim: '25', steps_goal: '8000', ask_time: '1', done_look: 'check', clock: '1', n_pings: '1', sp_client: '',
   b_sex: 'm', b_age: '', b_height: '', b_weight: '', b_active: '1.55', b_goal: 'keep', b_kcal: '', b_p: '', b_f: '', b_c: '' };
 
 // ---------- даты ----------
@@ -172,7 +172,7 @@ async function autoHabits(area, d) {
 }
 async function create(name, raw) {
   const data = clean(name, raw), must = name === 'areas' ? 'name' : 'title';
-  if (must in TABLES[name] && !data[must]) fail('Нужно название');
+  if (must in TABLES[name] && !data[must] && !(name === 'thoughts' && data.text)) fail('Нужно название');
   const id = raw.id ? integer(1, 2 ** 53)(raw.id) : newId();
   if (row(name, id)) fail('Такая запись уже есть');
   if (name === 'event_skips' && rows(name).some((s) => s.event_id === data.event_id && s.date === data.date)) fail('Уже отменено');
@@ -221,7 +221,7 @@ async function remove(name, id) {
     change.push({ table: t, id: i, del: true });
     if (t === 'habits') for (const l of logs()) if (l.habit_id === i) change.push({ table: 'habit_logs', id: `${i}_${l.date}`, del: true });
     if (t === 'pings') for (const k of table('ping_logs').keys()) if (Number(k.split('_')[0]) === i) change.push({ table: 'ping_logs', id: k, del: true });
-    if (['folders', 'areas', 'tasks', 'purchases', 'thoughts'].includes(t)) for (const f of rows('files')) if (f.owner_id === i && f.owner === (t === 'folders' ? 'folder' : t)) drop('files', f.id);
+    if (['folders', 'areas', 'tasks', 'purchases', 'thoughts', 'materials', 'goals'].includes(t)) for (const f of rows('files')) if (f.owner_id === i && f.owner === (t === 'folders' ? 'folder' : t)) drop('files', f.id);
     if (t === 'files') files.push(row('files', i));
     for (const [other, field, cascade] of LINKS[t] || []) for (const r of rows(other)) if (r[field] === i) { if (cascade) drop(other, r.id); else change.push({ table: other, id: r.id, set: { [field]: null } }); }
   };
@@ -276,7 +276,10 @@ const kcalOf = (x) => x.kcal || (x.p || 0) * 4 + (x.f || 0) * 9 + (x.c || 0) * 4
 function foodDay(d) { const goal = Number(settings().b_kcal) || 0, mine = rows('meals').filter((m) => m.date === d); return goal || rows('diet').length || mine.length ? { kcal: Math.round(sum(mine, (m) => kcalOf(m) * m.grams / 100)), goal } : null; }
 
 // Тренировка в календаре: еженедельное событие. При смене расписания прежние дни остаются в истории как были.
-export const workoutText = (id) => list('workout_lifts', (x) => x.workout_id === id).map((x) => row('lifts', x.lift_id)).filter(Boolean).map((l) => [l.title, l.work ? `${String(l.work).replace('.', ',')} кг` : '', l.work_times && l.work_reps ? `${l.work_times}×${l.work_reps}` : ''].filter(Boolean).join(' ')).join(', ');
+const say = (n) => String(n).replace('.', ',');
+export const sayReps = (a, b) => (b && b > a ? `${a}–${b}` : `${a}`);
+export const isCardio = (l) => l.kind === 'cardio' || (!l.kind && !l.work && !l.work_reps && /(^|[^а-яё])(бег|кардио|вело|дорожк|эллипс|орбитрек|скакалк|ходьб|гребл|плаван|степпер)/i.test(l.title));
+export const workoutText = (id) => list('workout_lifts', (x) => x.workout_id === id).map((x) => row('lifts', x.lift_id)).filter(Boolean).map((l) => (isCardio(l) ? [l.title, l.work_min ? `${say(l.work_min)} мин` : '', l.work_km ? `${say(l.work_km)} км` : ''] : [l.title, l.work ? `${say(l.work)} кг` : '', l.work_times && l.work_reps ? `${l.work_times}×${sayReps(l.work_reps, l.work_reps_to)}` : '']).filter(Boolean).join(' ')).join(', ');
 async function workoutEvent(id, on) {
   const w = row('workouts', id) || fail('Не найдено'), old = row('events', w.event_id), now = today();
   if (on === undefined && !old) return { ok: true }; // в календарь не ставили
@@ -347,7 +350,11 @@ export async function handle(path, method = 'GET', body = {}) {
     case 't': {
       if (!TABLES[a]) fail('Не найдено');
       if (GET) return list(a, (r) => Object.entries(q).every(([k, v]) => !(k in TABLES[a]) || (v === 'null' ? r[k] == null : String(r[k]) === v)));
-      return method === 'POST' ? create(a, body) : method === 'PATCH' ? update(a, Number(b), body) : remove(a, Number(b));
+      const out = await (method === 'POST' ? create(a, body) : method === 'PATCH' ? update(a, Number(b), body) : remove(a, Number(b)));
+      // Цель, которая меряется этапами, считает прогресс сама
+      const g = method !== 'DELETE' && a === 'goals' ? row('goals', out.id) : a === 'steps' ? row('goals', out.goal_id) : null;
+      if (g?.scale === 'steps') { const all = rows('steps').filter((x) => x.goal_id === g.id), progress = all.length ? Math.floor(all.filter((x) => x.done).length / all.length * 100) : 0; if (progress !== g.progress) await update('goals', g.id, { progress }); }
+      return a === 'goals' && g ? row('goals', g.id) : out;
     }
     case 'boot': return { settings: settings(), areas: list('areas'), medals: Object.fromEntries([...table('medals')].map(([n, v]) => [n, v.png])), bgs: rows('files').filter((f) => f.owner === 'bg') };
     case 'settings': {

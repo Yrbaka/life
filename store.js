@@ -19,6 +19,7 @@ const listeners = new Set();
 let inbox = null; // кто разбирает файлы с шагами
 export const onMail = (fn) => { inbox = fn; };
 export const onChange = (fn) => listeners.add(fn);
+export const touched = () => listeners.forEach((f) => f('data')); // записи поменялись не из экрана, а сами
 const say = (state, text = '') => { status.state = state; status.text = text; if (state === 'ok') status.at = new Date(); listeners.forEach((f) => f('status')); };
 const tick = () => { clock = Math.max(clock + 1, Date.now()); return clock; };
 const see = (rows) => { for (const r of Object.values(rows)) clock = Math.max(clock, r.t, r.d || 0, ...Object.values(r.m || {})); };
