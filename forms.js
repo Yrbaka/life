@@ -1,4 +1,5 @@
 // Окна создания и редактирования. Одно и то же окно открывается из любого раздела.
+import { praise } from './praise.js';
 import { S, h, areaOf, ib, mins, form, menu, dialog, ask, areaField, today, addDays, weekday, near, toast, icon, brief } from './ui.js';
 import { t, act, removeRow } from './api.js';
 import { photoField, fromPaste } from './media.js';
@@ -144,7 +145,7 @@ export function goalForm(row, extra = {}) {
     if (v.status === 'done' && !row?.finished) v.finished = today();
     if (v.status !== 'done') v.finished = null;
     const g = row ? await t('goals').set(row.id, v) : await t('goals').add({ ...extra, ...v });
-    if (row) await S.refresh(); else location.hash = `#/goal/${g.id}`;
+    if (row) { await S.refresh(); setTimeout(() => praise(row, g), 60); } else location.hash = `#/goal/${g.id}`;
   }, remove: row && (async () => { if (await ask('Удалить цель?', `«${row.title}» удалится вместе с этапами. Проекты и дела останутся.`, 'Удалить')) { if (location.hash === `#/goal/${row.id}`) location.hash = '#/goals'; act(() => t('goals').del(row.id)); } }) });
   const scale = el.querySelector('#f-scale'), area = el.querySelector('#f-area_id');
   scale.addEventListener('input', () => { picked = scale.value; });

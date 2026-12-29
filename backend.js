@@ -21,10 +21,11 @@ const rank = integer(0, 20000, true);
 const TABLES = {
   areas: { name: ['', title], icon: ['circle', text(40)], color: ['blue', text(20)], description: ['', text(2000)], goal_text: ['', text(500)], is_rest: [0, flag], hidden: [0, flag], sort: [0, integer(0, 9999)] },
   activities: { rest: [0, flag], area_id: [null, ref], title: ['', title], minutes: [30, minutes], effort: [2, integer(1, 3)] },
-  goals: { area_id: [null, ref], title: ['', title], description: ['', text(5000)], start_date: [null, day()], due_date: [null, day()], progress: [0, integer(0, 100)], status: ['active', status], scale: [null, (v) => v && choice('percent', 'steps', 'faceit', 'dota')(v)], rank_now: [null, rank], rank_to: [null, rank], why: ['', text(500)], finished: [null, day()] },
+  goals: { area_id: [null, ref], title: ['', title], description: ['', text(5000)], start_date: [null, day()], due_date: [null, day()], progress: [0, integer(0, 100)], status: ['active', status], scale: [null, (v) => v && choice('percent', 'steps', 'faceit', 'dota')(v)], rank_now: [null, rank], rank_to: [null, rank], why: ['', text(500)], finished: [null, day()], cheered: [null, rank] },
   projects: { area_id: [null, ref], goal_id: [null, ref], title: ['', title], description: ['', text(5000)], status: ['active', status] },
-  steps: { goal_id: [null, ref], project_id: [null, ref], title: ['', title], done: [0, flag] },
-  tasks: { area_id: [null, ref], goal_id: [null, ref], title: ['', text(200000, true)], note: ['', text(200000)], due_date: [null, day()], inbox: [0, flag], done: [0, flag], created: [null, day()] },
+  steps: { goal_id: [null, ref], project_id: [null, ref], title: ['', title], done: [0, flag], done_on: [null, day()] },
+  wins: { goal_id: [null, ref], date: [null, day(false)], text: ['', text(500)] },
+  tasks: { area_id: [null, ref], goal_id: [null, ref], title: ['', text(200000, true)], note: ['', text(200000)], due_date: [null, day()], inbox: [0, flag], done: [0, flag], created: [null, day()], done_on: [null, day()] },
   plan_items: { rest: [0, flag], date: [null, day()], area_id: [null, ref], activity_id: [null, ref], goal_id: [null, ref], task_id: [null, ref], event_id: [null, ref], title: ['', title], minutes: [30, minutes], spent: [0, integer(0, 864000)], started: [null, integer(0, 2 ** 53, true)], by_hand: [0, flag], at: [null, clock], done: [0, flag], sort: [0, integer(0, 9999)] },
   purchases: { title: ['', title], category: ['', text(100)], url: ['', text(2000)], price: [null, number], priority: [2, integer(1, 3)], status: ['planned', choice('planned', 'ordered', 'received')], bought: [null, day()], note: ['', text(200000)] },
   events: { rest: [0, flag], title: ['', title], area_id: [null, ref], date: [null, day(false)], start: [null, clock], end: [null, clock], minutes: [null, integer(0, 1440, true)], in_plan: [1, flag], repeat: ['none', choice('none', 'daily', 'weekly', 'biweekly', 'monthly', 'yearly')], weekdays: ['', weekdays], until: [null, day()], remind: [null, integer(0, 10080, true)], note: ['', text(5000)] },
@@ -38,14 +39,14 @@ const TABLES = {
   // Фото и файлы: сами байты лежат отдельно, здесь только подпись и к чему прикреплено
   files: { owner: ['folder', choice('folder', 'areas', 'tasks', 'purchases', 'thoughts', 'materials', 'goals', 'bg')], owner_id: [null, ref], name: ['', text(200)], mime: ['', text(100)], size: [0, integer(0, 2 ** 40)], blob: ['', text(64)] },
   // work_*: рабочий вес, с которым занимаешься сейчас. work_reps_to: верх диапазона «8–10». kind пустой: угадываем по названию
-  lifts: { title: ['', title], sort: [0, integer(0, 9999)], archived: [0, flag], work: [null, number], work_reps: [null, integer(1, 1000, true)], work_times: [null, integer(1, 50, true)], work_reps_to: [null, integer(1, 1000, true)], kind: ['', choice('', 'weight', 'cardio')], work_min: [null, number], work_km: [null, number], step: [null, number], goal: [null, number], goal_date: [null, day()], aim: [null, number], aim_reps: [null, integer(1, 1000, true)], aim_week: [null, day()] },
+  lifts: { title: ['', title], sort: [0, integer(0, 9999)], archived: [0, flag], work: [null, number], work_reps: [null, integer(1, 1000, true)], work_times: [null, integer(1, 50, true)], work_reps_to: [null, integer(1, 1000, true)], kind: ['', choice('', 'weight', 'cardio')], work_min: [null, number], work_km: [null, number], step: [null, number], goal: [null, number], goal_date: [null, day()], aim: [null, number], aim_reps: [null, integer(1, 1000, true)], aim_week: [null, day()], part: ['', choice('', 'top', 'low', 'core', 'cardio', 'other')], work_speed: [null, number], aim_times: [null, integer(1, 50, true)], aim_speed: [null, number], aim_km: [null, number], every: [null, integer(1, 12, true)], grow: ['', choice('', 'speed', 'time', 'km')] },
   // Тренировка по расписанию. event_id: повторяющееся событие в календаре, созданное из неё
   workouts: { title: ['', title], weekdays: ['', weekdays], start: [null, clock], minutes: [60, minutes], area_id: [null, ref], note: ['', text(5000)], event_id: [null, ref], sort: [0, integer(0, 9999)] },
   workout_lifts: { workout_id: [null, ref], lift_id: [null, ref], sort: [0, integer(0, 9999)] },
   // Рацион: приёмы пищи, которые повторяются каждый день. Цифры на весь приём
   diet: { title: ['', title], hint: ['', text(200)], text: ['', text(5000)], kcal: [null, number], p: [null, number], f: [null, number], c: [null, number], sort: [0, integer(0, 9999)] },
   pings: { title: ['', title], time: ['09:00', clock], period: ['daily', choice('daily', 'days', 'once')], weekdays: ['', weekdays], date: [null, day()], kind: ['', choice('', 'weight')], off: [0, flag] },
-  sets: { lift_id: [null, ref], date: [null, day(false)], weight: [0, number], reps: [1, integer(1, 1000)], times: [1, integer(1, 50)], reps_to: [null, integer(1, 1000, true)], minutes: [null, number], km: [null, number], record: [0, flag], fail: [0, flag] },
+  sets: { lift_id: [null, ref], date: [null, day(false)], weight: [0, number], reps: [1, integer(1, 1000)], times: [1, integer(1, 50)], reps_to: [null, integer(1, 1000, true)], minutes: [null, number], km: [null, number], record: [0, flag], fail: [0, flag], speed: [null, number], before: ['', text(600)] },
   foods: { title: ['', title], kcal: [0, number], p: [0, number], f: [0, number], c: [0, number], grams: [100, integer(1, 5000)] },
   meals: { date: [null, day(false)], title: ['', title], grams: [100, integer(1, 5000)], kcal: [0, number], p: [0, number], f: [0, number], c: [0, number], diet_id: [null, ref], whole: [0, flag], note: ['', text(5000)] },
   metric_logs: { metric_id: [null, ref], date: [null, day(false)], value: [null, number] },
@@ -56,7 +57,7 @@ export const ALL_TABLES = [...Object.keys(TABLES), ...Object.keys(INNER)];
 // Что происходит с записью, когда удаляют ту, на которую она ссылается
 const LINKS = {
   areas: [['folders', 'area_id', 1], ['activities', 'area_id', 1], ['materials', 'area_id', 1], ['notes', 'area_id', 1], ['metrics', 'area_id', 1], ['goals', 'area_id'], ['projects', 'area_id'], ['tasks', 'area_id'], ['plan_items', 'area_id'], ['events', 'area_id'], ['habits', 'area_id'], ['workouts', 'area_id'], ['thoughts', 'area_id']],
-  goals: [['goal_log', 'goal_id', 1], ['rank_log', 'goal_id', 1], ['steps', 'goal_id', 1], ['projects', 'goal_id'], ['tasks', 'goal_id'], ['plan_items', 'goal_id']],
+  goals: [['wins', 'goal_id', 1], ['goal_log', 'goal_id', 1], ['rank_log', 'goal_id', 1], ['steps', 'goal_id', 1], ['projects', 'goal_id'], ['tasks', 'goal_id'], ['plan_items', 'goal_id']],
   projects: [['steps', 'project_id', 1]], events: [['event_skips', 'event_id', 1], ['plan_items', 'event_id'], ['workouts', 'event_id']], tasks: [['plan_items', 'task_id']], activities: [['plan_items', 'activity_id']], metrics: [['metric_logs', 'metric_id', 1]], folders: [['folders', 'parent_id', 1], ['materials', 'folder_id', 1]], lifts: [['sets', 'lift_id', 1], ['workout_lifts', 'lift_id', 1]], workouts: [['workout_lifts', 'workout_id', 1]], diet: [['meals', 'diet_id']],
 };
 export const DEFAULTS = { name: '', theme: 'dark', accent: 'energy', start: 'today', currency: '₴', n_events: '1', n_deadlines: '1', n_habits: '1', n_plan: '1', deadline_time: '10:00', t_high: '480', t_normal: '300', t_low: '150', sleep_goal: '480', season: 'auto', bg: 'season', bg_dim: '25', steps_goal: '8000', ask_time: '1', done_look: 'check', clock: '1', n_pings: '1', sp_client: '',
@@ -197,6 +198,7 @@ async function update(name, id, raw) {
       if ((data.progress ?? before.progress) !== before.progress) more.push({ table: 'goal_log', id: newId(), set: { goal_id: id, date: today(), old: before.progress, new: data.progress } });
     }
   }
+  if ((name === 'steps' || name === 'tasks') && 'done' in data && data.done !== before.done && !('done_on' in raw)) data.done_on = data.done ? today() : null;
   if (name === 'purchases' && 'status' in data && data.status !== before.status) data.bought = data.status === 'received' ? today() : null;
   // Снял галочку: время, указанное руками, тоже сбрасывается
   if (name === 'plan_items' && 'done' in data && !data.done && before.by_hand && !('spent' in data)) { data.spent = 0; data.by_hand = 0; }
@@ -205,7 +207,7 @@ async function update(name, id, raw) {
   if (name === 'plan_items' && 'date' in data && before.date == null && data.date) for (const m of rows('moves')) if (m.item_id === id && m.to == null) more.push(m.from === data.date ? { table: 'moves', id: m.id, del: true } : { table: 'moves', id: m.id, set: { to: data.date } });
   if (name === 'plan_items' && data.done && before.started) { data.spent = Math.round(ticking(before)); data.started = null; }
   // Дело, добавленное в план, закрывается вместе с пунктом плана
-  if (name === 'plan_items' && 'done' in data && before.task_id && row('tasks', before.task_id)) more.push({ table: 'tasks', id: before.task_id, set: { done: data.done } });
+  if (name === 'plan_items' && 'done' in data && before.task_id && row('tasks', before.task_id)) more.push({ table: 'tasks', id: before.task_id, set: { done: data.done, done_on: data.done ? before.date || today() : null } });
   // Отметка «сделано» едет вместе с перенесённым событием
   const after = { ...before, ...data };
   if (name === 'events' && before.repeat === 'none' && after.repeat === 'none') for (const p of rows('plan_items')) if (p.event_id === id) more.push({ table: 'plan_items', id: p.id, set: { date: after.date, title: after.title, area_id: after.area_id, at: after.start, minutes: eventMinutes(after), rest: after.rest } });
@@ -279,7 +281,7 @@ function foodDay(d) { const goal = Number(settings().b_kcal) || 0, mine = rows('
 const say = (n) => String(n).replace('.', ',');
 export const sayReps = (a, b) => (b && b > a ? `${a}–${b}` : `${a}`);
 export const isCardio = (l) => l.kind === 'cardio' || (!l.kind && !l.work && !l.work_reps && /(^|[^а-яё])(бег|кардио|вело|дорожк|эллипс|орбитрек|скакалк|ходьб|гребл|плаван|степпер)/i.test(l.title));
-export const workoutText = (id) => list('workout_lifts', (x) => x.workout_id === id).map((x) => row('lifts', x.lift_id)).filter(Boolean).map((l) => (isCardio(l) ? [l.title, l.work_min ? `${say(l.work_min)} мин` : '', l.work_km ? `${say(l.work_km)} км` : ''] : [l.title, l.work ? `${say(l.work)} кг` : '', l.work_times && l.work_reps ? `${l.work_times}×${sayReps(l.work_reps, l.work_reps_to)}` : '']).filter(Boolean).join(' ')).join(', ');
+export const workoutText = (id) => list('workout_lifts', (x) => x.workout_id === id).map((x) => row('lifts', x.lift_id)).filter(Boolean).map((l) => (isCardio(l) ? [l.title, l.work_speed ? `${say(l.work_speed)} км/ч` : '', l.work_min ? `${say(l.work_min)} мин` : '', l.work_km ? `${say(l.work_km)} км` : ''] : [l.title, l.work ? `${say(l.work)} кг` : '', l.work_times && l.work_reps ? `${l.work_times}×${sayReps(l.work_reps, l.work_reps_to)}` : '']).filter(Boolean).join(' ')).join(', ');
 async function workoutEvent(id, on) {
   const w = row('workouts', id) || fail('Не найдено'), old = row('events', w.event_id), now = today();
   if (on === undefined && !old) return { ok: true }; // в календарь не ставили
@@ -442,6 +444,11 @@ export async function handle(path, method = 'GET', body = {}) {
       if (body.done && !had.length) await write([{ table: 'meals', id: newId(), set: { ...BLANK.meals, date: d, title: x.title, grams: 100, whole: 1, diet_id: x.id, note: x.text, kcal: x.kcal, p: x.p, f: x.f, c: x.c } }]);
       if (!body.done && had.length) await write(had.map((m) => ({ table: 'meals', id: m.id, del: true })));
       return { ok: true };
+    }
+    // Всё, что двигало цель, по датам: звания, проценты, этапы, дела, время из плана и свои заметки
+    case 'goal-path': {
+      const id = Number(a), mine = (n, f) => rows(n).filter((x) => x.goal_id === id && (!f || f(x)));
+      return { rank: mine('rank_log'), percent: mine('goal_log'), steps: mine('steps', (x) => x.done && x.done_on), tasks: mine('tasks', (x) => x.done && x.done_on), wins: mine('wins'), plan: mine('plan_items', (x) => x.done && x.date && !x.task_id).map((x) => ({ id: x.id, date: x.date, title: x.title, minutes: worked(x) })) };
     }
     case 'workout-event': return workoutEvent(Number(a), body.on);
     case 'stats': return stats(q);

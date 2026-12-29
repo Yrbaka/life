@@ -1,21 +1,21 @@
 // Создан автоматически (build.py). Приложение целиком лежит на устройстве и открывается без интернета.
-const VERSION = '3a930b245feb', CACHE = `life-${VERSION}`;
+const VERSION = 'e3e1165eff7c', CACHE = `life-${VERSION}`;
 const FILES = {
  "api.js": "2532e09d743da74e440a6e6bc0350c9e0e65dd9af663c71dbb0e860b281d2f18",
  "app.js": "acea541e4077f9d8fe9aad0de71034a7657fba76f70626583698c0c6ecada9c9",
  "apple-touch-icon.png": "82296b8d47a2ffdbb7a3204b95a86abb0188b36e7e84992b63b6c8965b5fd5db",
- "backend.js": "a2131f180c5f0061a2ceea87fa0de1893b48c68bdec27d223324b27023cb0a9b",
+ "backend.js": "ae114ba9cf750ace3272ee400944b340466117889a6e2f5dce0c5f422b20900b",
  "crypto.js": "f1493231847af2822ff3ed0277bf9e0ff414c0b8c3fda6889549fe79f6a8258d",
  "devices.js": "6348562fc7a04cf29bec3220bb3a3ae5d8e4a34063c25c5830a0b60079907ee3",
  "favicon.png": "34d60634b880a06fcef64700e3a5ee5334de5eef250de0874aa94d96fc693f12",
- "forms.js": "98059b4fa1c5846841d9ef89b955813a634eb5e667226cd6a6aca0dbfca8aaf3",
+ "forms.js": "2193f5be9b8d51e3b3cf635811e622635c9a10370b096ef8997b8169755a31d9",
  "github.js": "4f82960b1fa237ea5c4336a6eb8634dde6d346b8141e9b7ccc62de716b6407ba",
  "habits.js": "8d001e14c8b5f1a6c9b6cf5e2641bc3bae09d7b67c119d57778f632aea7b3c01",
  "icon-192.png": "ba4e695fdd2d6791352df87057c35f640b141e7e2756f709da43dbeebdb5b7cf",
  "icon-512.png": "d1371148ac951249a088d8debeef21491cdbe4931adc91a06ac5366a43448040",
  "icon-maskable.png": "7d57cec40549904e45ee65844f814de31900459dcf0593da74028c20e37ccf8c",
  "index.html": "1e4820362a74ac5ea0d31eaf494ea3e8e9ea5737e214479b2ef0caa147212501",
- "life.css": "33200200a404211acab3c5bc51545a78b8a3765fa9d3d84020b0ed175e3040b7",
+ "life.css": "923bedcc0db63b2d5c2d8eddb1984fdf782636fecca2cd1f4146f4b313f1d419",
  "logo-autumn.svg": "9563c7bd4ee249054dac75e0d1d0df413199122630aba1a353554f9c070cc5af",
  "logo-spring.svg": "174004794c85dc8ddba61705ccbb21895cf802613837fd88af23604e883d7b5e",
  "logo-summer.svg": "22cd62f62b814e62f08744bbfdf78e0839cbb51395ac3c32bad098b5e241032c",
@@ -31,6 +31,7 @@ const FILES = {
  "page.js": "c2526a504d3b397dc9ea3819272055344c7a7637a7dcc91e68bd4faa76dbe0b2",
  "pings.js": "54cc21d0ca51df24e1c93b339afc8ce9bfef263749283e38e8380b8f90fcbd95",
  "plot.js": "8686d9ecf662cfe62919d1ba4298b44ad0c776c2e6702e8134049fed62e2c293",
+ "praise.js": "234ac9ceaab3bd43d3c6fcd23a72f6cd5b6bd754ff597d4f0f1f8fe7a518e48e",
  "qrcode.js": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780",
  "ranks.js": "b519864928b20feb7e3ecf2d6bf8cd38950db1bd79b4ea8a0a0c54131bb17430",
  "scene-autumn.svg": "d5454aecf95a3428110156c0dc3e95506829cc3966b62eafafafe2a0ad7b7b71",
@@ -46,22 +47,22 @@ const FILES = {
  "steps.js": "0bbe3eb4aeaa9a22aff2a0f41018daba5964037f923de09d1d7996a209881ec4",
  "store.js": "bcdf9eb070407d6d8640ed96d71b1f1f13068ddbb85ae720bd92537c5c91876e",
  "stuff.js": "fa92691a4200bbdc959f661c290ea26a1bb49fbe740f98ada24d8b9c1c7923a6",
- "telegram.js": "a7fcaa864bcfea9d22ec005634439e2c86663b5a066dd33c5157f6c2a9b22c91",
+ "telegram.js": "8dc6a3fe9b148955d44299db342f4373c2c2e8d6801eab039c425edfcc395708",
  "took.js": "a0c1bfd480d56b7b83dfdcec70a5dd4227f5faafeb4215b8cabd3b75df3da8d2",
- "train.js": "e823cbdec8e9beded2415e63180815f15579430665f5cb91a916a07a21320beb",
+ "train.js": "59054b163dc062362ff246a2b1cfc5f390c48e6679b02a2733c31cacabc9dc92",
  "transfer.js": "06b02286fafd12e16c3a8c5fd6a1d5daa093b25d87bed55a8d9cafc576ae432b",
  "ui.js": "c0f96afe788826b3a8a525e20009589def23c808a4ba8bd9e01bb11e0fa07bac",
  "view-areas.js": "bd980c0c355394cb60016ba777885d76df1d28aac4b2aa960db2cdc967e84d5e",
  "view-calendar.js": "796ff2b4ea08f996f45b13a16f134f59ac65209bedcf089fd38a24141c2ed9e1",
  "view-folder.js": "13da2aa45e595063e891c98acff704576df53b4075608048946f3f3b69b97cf6",
- "view-goals.js": "7edcb420c23c7e79403ca1c5a8fd94e51733a19693847b1eb4a822773bcb1ede",
- "view-gym.js": "f1b2e8c161e12b92a0d8f2c2d53a91a05fcafbbcc453b0be4ff1794bd86d1694",
+ "view-goals.js": "a6168fb4447ffbad24cbbea563376c33f91d72a8a9fb2f0329820bab68af2b53",
+ "view-gym.js": "a9ea41f6c2d9b6ea0246b422c20be243959964bf1f08c09634b14ed286dd061e",
  "view-habits.js": "b44f1c80ec0875e7b75e9735d1dfd7c5ef96bce4f3f7b85b38a1c0f6148c6447",
  "view-history.js": "bae6814318c6a26aa09e3f4795acd6713f27dcde373447413ecc79fc8d2dff2f",
  "view-lists.js": "2d99b28bfcb691e27f45e75222b801d7764f5fd1d8cb6116b589759d9795bf88",
  "view-settings.js": "2720fa1274753100e6014d3025863f97c4b1a210cdd1521eeb620f6c9e175f6f",
  "view-thoughts.js": "d0ab82b7e81667ba01237d3edebd262597f051d6ef28dfdf23c658e643032abe",
- "view-today.js": "39e3830612d21154a1cad58ef3751e451c1e69ee894b71ebe0a40941d326fb66"
+ "view-today.js": "96d0931a19588a37741dc1ae8c760289947cf4508db866cc2086d6d227eafd84"
 };
 const hex = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');
 // Новая версия ставится, только если все файлы скачались и совпали. Иначе остаётся старая, попробуем позже.

@@ -1,6 +1,8 @@
 // Сегодня: состояние дня, лента времени, план, события, привычки.
 import { S, h, icon, btn, ib, tick, section, seg, areaIcon, areaOf, colorOf, colorFor, isRest, menu, dialog, toast, today, addDays, dayName, long, near, dur, plural, brief } from './ui.js';
 import { wants, askTook } from './took.js';
+import { gymToday } from './view-gym.js';
+import { lateCheer } from './praise.js';
 import { stepsLine } from './steps.js';
 import { pingSection } from './pings.js';
 import { player } from './music.js';
@@ -80,7 +82,7 @@ export async function todayView([date = today()]) {
   const [{ day, items, events, habits, deadlines, sleep, last_sleep, pings, thoughts, walk, food }, work_] = await Promise.all([api(`day/${date}`), api(`work?from=${date}&to=${date}`)]);
   const running = [...events, ...items].find((x) => x.started);
   if (S.settings.accent === 'energy') document.documentElement.dataset.accent = day.energy || 'normal';
-  const isToday = date === today();
+  const isToday = date === today(), gym = isToday ? await gymToday() : []; if (isToday) t('goals').list().then((x) => setTimeout(() => lateCheer(x), 900));
   const planned = fromEvents(events), plan = [...planned, ...items], all = [...plan, ...fromHabits(habits)], other = events.filter((e) => !e.in_plan);
   const hour = new Date().getHours();
   const hello = hour < 5 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
@@ -155,14 +157,14 @@ export async function todayView([date = today()]) {
       h('div', section(isToday ? 'План на сегодня' : 'План', items.length > 0 && btn('Пересобрать', rebuild, { ic: 'rotate-ccw', kind: 'plain' }),
         plan.length ? h('div', planned.map(({ event: e }) => h('div.li', { class: `${e.done ? 'off' : ''} ${isRest(e) ? 'restrow' : ''} ${e.started ? 'going' : ''}` },
           tick(e.done, `Сделано: ${e.title}`, () => tickEvent(e), { 'data-f': `e${e.id}` }), e.area_id ? areaIcon(e.area_id) : icon('calendar-days'),
-          h('button.main', { type: 'button', onclick: () => openEvent(e) }, h('span.t', e.title), h('span.s', [e.start ? (e.end ? `${e.start} – ${e.end}` : e.start) : 'в течение дня', e.note].filter(Boolean).join(', '))),
+          h('button.main', { type: 'button', onclick: () => openEvent(e) }, h('span.t', e.title), h('span.s', [e.start ? (e.end ? `${e.start} – ${e.end}` : e.start) : 'в течение дня', !gym.some((x) => x.event === e.id) && e.note].filter(Boolean).join(', '))),
           took(e, e.length), timer(e, date, true), ib('calendar-days', `Событие в календаре: ${e.title}`, () => openEvent(e)))), items.map((i) => h('div.li', { class: `${i.done ? 'off' : ''} ${isRest(i) ? 'restrow' : ''} ${i.started ? 'going' : ''}` },
           tick(i.done, `Сделано: ${i.title}`, () => tickItem(i), { 'data-f': `p${i.id}` }), areaIcon(i.area_id),
           h('button.main', { type: 'button', onclick: () => planForm(i) }, h('span.t', i.title), (i.at || (areaOf(i.area_id) && areaOf(i.area_id).name !== i.title)) && h('span.s', [i.at, areaOf(i.area_id)?.name].filter(Boolean).join(', '))),
           took(i, i.minutes), timer(i, date), ib('ellipsis', `Действия: ${i.title}`, () => itemMenu(i)))))
           : h('p.empty', day.rest_day ? 'Сегодня ничего не нужно. Передумаешь, план можно собрать в любой момент.' : 'Выбери, чем хочется заняться. Заполнять всё время не нужно.'),
         h('div.row.wrap', { style: { marginTop: '16px' } }, btn(plan.length ? 'Добавить занятия' : 'Собрать день', () => picker(date, day.energy), { ic: 'plus', kind: 'primary' }), btn('Отдых', rest, { ic: 'coffee' }),
-          !plan.length && btn(day.rest_day ? 'Вернуть обычный день' : 'Оставить день пустым', () => setDay(date, { rest_day: day.rest_day ? 0 : 1 }), { kind: 'plain' })))),
+          !plan.length && btn(day.rest_day ? 'Вернуть обычный день' : 'Оставить день пустым', () => setDay(date, { rest_day: day.rest_day ? 0 : 1 }), { kind: 'plain' }))), gym.map((x) => x.el)),
       h('div',
         (isToday || date > today() || pings.length > 0) && pingSection(pings, date),
         (other.length + deadlines.length > 0) && section('Ещё в этот день', null,

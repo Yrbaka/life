@@ -4,7 +4,7 @@ import { S, h, btn, icon, form, dialog, toast, today, addDays, weekday, WD, mond
 import { t, api } from './api.js';
 import { table, write, sync, status, onChange, touched, device } from './store.js';
 import { isCardio } from './backend.js';
-import { target, plan, sayPlan, saySession, saySet, topSet, logSet, tickWorkout, isTry, stepOf, refreshNotes } from './train.js';
+import { target, plan, sayPlan, saySession, saySet, topSet, logSet, logPlan, unlog, markFail, tickLift, isTry, stepOf, speedOf, refreshNotes, choices, setAim, hasAim, diff } from './train.js';
 
 const get = (k) => table('settings').get(k)?.value || '', put = (o) => write(Object.entries(o).map(([id, value]) => (value == null ? { table: 'settings', id, del: true } : { table: 'settings', id, set: { value: String(value) } })));
 const state = () => { try { return JSON.parse(get('tg_state')) || {}; } catch { return {}; } }, keep = (o) => put({ tg_state: JSON.stringify({ ...state(), ...o }) });
@@ -27,23 +27,24 @@ const fit = (parts, gap = '\n\n') => { let out = ''; for (const x of parts.filte
 async function load() { const [workouts, links, lifts, sets] = await Promise.all([t('workouts').list(), t('workout_lifts').list(), t('lifts').list(), t('sets').list()]); return { workouts, lifts, sets, of: (w) => links.filter((x) => x.workout_id === w.id).map((x) => lifts.find((l) => l.id === x.lift_id)).filter((l) => l && !l.archived) }; }
 const on = (d, date) => d.workouts.filter((w) => w.weekdays.split(',').includes(String(weekday(date)))), doneOn = (d, l, date) => d.sets.filter((s) => s.lift_id === l.id && s.date === date && !isTry(l, s));
 const kgs = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
-const jump = (p, x) => { if (!p.past || !x || x.kind === 'done') return ''; const n = x.cardio ? x.minutes - p.past.minutes : x.w - p.past.w; return n > 0 ? ` 🔼 +${kgs(n)}` : n < 0 ? ` 🔽 −${kgs(-n)}` : ''; };
+// 🔼 +2,5 кг, 🔼 +1 подх.
+const jump = (p, x) => { const n = p.past && x && x.kind !== 'done' ? diff(p.past, x) : ''; return n ? ` ${n.startsWith('−') ? '🔽' : '🔼'} ${n}` : ''; };
 const fold = (lines) => `<blockquote expandable>${lines.join('\n')}</blockquote>`;
 // Сверху только то, что делать сегодня. Прошлая неделя и рекорды свёрнуты.
 function dayText(d, date) {
   const list = on(d, date), head = `${dayName(date)}, ${long(date)}`; if (!list.length) return `😌 <b>${head}</b>\nТренировки нет, отдыхай.`;
   return fit(list.flatMap((w) => {
     const own = d.of(w), did = own.filter((l) => doneOn(d, l, date).length).length;
-    const rows = own.map((l, i) => { const p = plan(l, d.sets, date), now = target(l, d.sets, date), made = doneOn(d, l, date); return made.length ? `✅ ${esc(l.title)}\n      ${made.some((s) => s.fail) ? 'не вышло, ' : ''}${madeText(made)}` : `${i + 1}. <b>${esc(l.title)}</b>\n      ${now ? `<b>${sayPlan(now)}</b>${jump(p, now)}` : 'вес не указан'}`; });
-    const more = own.map((l) => { const p = plan(l, d.sets, date), top = topSet(l, d.sets); return p.past || top ? `${esc(l.title)}: ${[p.past && `было ${saySession(l, p.past)}`, top && `рекорд ${saySet(top)}`].filter(Boolean).join(', ')}` : ''; }).filter(Boolean);
-    return [`🏋️ <b>${esc(w.title)}</b>\n${head}${w.start ? `, ${w.start}` : ''}${own.length ? `\n${did === own.length ? '🏁 Всё сделано' : `Сделано ${did} из ${own.length}`}` : ''}`, rows.join('\n\n'), more.length && fold(['<b>Прошлая неделя и рекорды</b>', ...more])];
+    const rows = own.map((l, i) => { const p = plan(l, d.sets, date), now = target(l, d.sets, date), made = doneOn(d, l, date); return made.length ? `✅ ${esc(l.title)}\n      ${made.some((s) => s.fail) ? 'не вышло, ' : ''}${madeText(made)}` : `${i + 1}. <b>${esc(l.title)}</b>${p.past ? `\n      на прошлой неделе ${saySession(l, p.past)}` : ''}\n      ${now ? `${p.past ? (jump(p, now) ? 'сегодня пробуй ' : 'сегодня так же: ') : ''}<b>${sayPlan(now)}</b>${jump(p, now)}` : 'вес не указан'}`; });
+    const more = own.map((l) => { const top = topSet(l, d.sets); return top ? `${esc(l.title)}: ${saySet(top)}` : ''; }).filter(Boolean);
+    return [`🏋️ <b>${esc(w.title)}</b>\n${head}${w.start ? `, ${w.start}` : ''}${own.length ? `\n${did === own.length ? '🏁 Всё сделано' : `Сделано ${did} из ${own.length}`}` : ''}`, rows.join('\n\n'), more.length && fold(['<b>Рекорды</b>', ...more])];
   }));
 }
 const madeText = (made) => made.map((m) => (m.times > 1 && !m.minutes ? `${m.weight ? `${kgs(m.weight)} кг ` : ''}${m.times}×${m.reps_to ? `${m.reps}–${m.reps_to}` : m.reps}` : saySet(m))).join(', ');
 // Вся неделя: каждая тренировка свёрнута, разворачивается нажатием
 function weekText(d) {
   const first = (w) => Math.min(...w.weekdays.split(',').filter(Boolean).map(Number), 9), list = d.workouts.toSorted((a, b) => first(a) - first(b));
-  return fit([`📌 <b>Программа</b>\nНеделя с ${long(monday(today()))}. Стрелка: вес на следующую.`, ...list.map((w) => `<b>${w.weekdays.split(',').filter(Boolean).map((x) => WD[x]).join(', ').toUpperCase() || 'БЕЗ ДНЯ'} · ${esc(w.title)}</b>\n${fold(d.of(w).map((l) => { const p = plan(l, d.sets), a = p.now, b = p.next, same = !b || !a || (b.cardio ? b.minutes === a.minutes : b.w === a.w && b.reps === a.reps); return `${p.done ? '✅' : '▫️'} ${esc(l.title)}: ${a ? `<b>${sayPlan(a)}</b>` : 'не указан'}${same ? '' : ` → ${b.cardio ? `${b.minutes} мин` : b.w !== a.w ? `${kgs(b.w)} кг` : `${b.times}×${b.reps}`}`}`; }).concat(d.of(w).length ? [] : ['упражнений пока нет']))}`)]);
+  return fit([`📌 <b>Программа</b>\nНеделя с ${long(monday(today()))}. Стрелка: вес на следующую.`, ...list.map((w) => `<b>${w.weekdays.split(',').filter(Boolean).map((x) => WD[x]).join(', ').toUpperCase() || 'БЕЗ ДНЯ'} · ${esc(w.title)}</b>\n${fold(d.of(w).map((l) => { const p = plan(l, d.sets), a = p.now, b = p.next, same = !b || !a || !diff(a, b); return `${p.done ? '✅' : '▫️'} ${esc(l.title)}: ${a ? `<b>${sayPlan(a)}</b>` : 'не указан'}${same ? '' : ` → ${sayPlan(b)}`}`; }).concat(d.of(w).length ? [] : ['упражнений пока нет']))}`)]);
 }
 
 // ---------- настройка весов кнопками ----------
@@ -55,41 +56,78 @@ function pickView(d) {
 }
 // Что именно крутим: эту неделю, а если она уже сделана, то следующую
 const knob = (l, sets) => { const p = plan(l, sets); return { p, which: p.done ? 'next' : 'now', x: p.done ? p.next : p.now, week: p.done ? addDays(monday(today()), 7) : monday(today()) }; };
+const two = (list) => list.reduce((a, x, i) => { if (i % 2) a.at(-1).push(x); else a.push([x]); return a; }, []);
+const back = (l) => [{ text: '‹ Другое', callback_data: 'L' }, { text: '✅ Готово', callback_data: `ok:${l.id}` }];
+const ways = (l, p, which, but = '') => two(choices(l, p, which).filter((c) => sayPlan(isCardio(l) ? { cardio: true, minutes: c.aim.aim, speed: c.aim.aim_speed, km: c.aim.aim_km } : { w: c.aim.aim, reps: c.aim.aim_reps, times: c.aim.aim_times }) !== but).map((c) => ({ text: c.label, callback_data: `c:${l.id}:${c.id}` })));
+// Упражнение ещё не сделано: что пробовать на этой неделе. Уже сделано: получилось ли и что дальше.
 function cardView(d, l) {
-  const { p, which, x } = knob(l, d.sets), run = isCardio(l), b = (text, act) => ({ text, callback_data: `s:${l.id}:${act}` }), st = stepOf(l) || 2.5, big = Math.max(10, st * 4);
-  const text = [`⚙️ <b>${esc(l.title)}</b>`, `${which === 'now' ? 'Эта неделя' : 'Следующая неделя'}: <b>${x ? sayPlan(x) : 'не указано'}</b>${x?.why ? `\n${esc(x.why)}` : ''}`, p.past ? `Прошлая: ${saySession(l, p.past)}` : ''].filter(Boolean).join('\n') + COLD;
-  const rows = run ? [[b('−5 мин', 'w:-5'), b('−1', 'w:-1'), b('+1', 'w:1'), b('+5 мин', 'w:5')]] : [[b(`−${kgs(big)} кг`, `w:${-big}`), b(`−${kgs(st)}`, `w:${-st}`), b(`+${kgs(st)}`, `w:${st}`), b(`+${kgs(big)} кг`, `w:${big}`)], [b('− повтор', 'r:-1'), b('+ повтор', 'r:1')], [b('− подход', 't:-1'), b('+ подход', 't:1')]];
+  const { p, which, x } = knob(l, d.sets), run = isCardio(l), b = (text, act) => ({ text, callback_data: `s:${l.id}:${act}` }), st = stepOf(l) || 2.5; if (p.done) return askView(d, l);
+  const text = [`⚙️ <b>${esc(l.title)}</b>`, p.past ? `На прошлой неделе: ${saySession(l, p.past)}` : '', `Эта неделя: <b>${x ? sayPlan(x) : 'не указано'}</b>${x?.why ? `\n${esc(x.why)}` : ''}`].filter(Boolean).join('\n') + COLD;
+  const rows = run ? [[b('−1 км/ч', 'v:-1'), b('−0,5', 'v:-0.5'), b('+0,5', 'v:0.5'), b('+1 км/ч', 'v:1')], [b('−5 мин', 'w:-5'), b('−1', 'w:-1'), b('+1', 'w:1'), b('+5 мин', 'w:5')]] : [[b(`−${kgs(st)} кг`, `w:${-st}`), b('−1', 'w:-1'), b('+1', 'w:1'), b(`+${kgs(st)} кг`, `w:${st}`)], [b('− повтор', 'r:-1'), b('+ повтор', 'r:1')], [b('− подход', 't:-1'), b('+ подход', 't:1')]];
   if (x?.kind === 'hand') rows.push([b('↩️ Как предлагает LIFE', 'o:0')]);
-  return { text, markup: { inline_keyboard: [...rows, [{ text: '‹ Другое', callback_data: 'L' }, { text: '✅ Готово', callback_data: `ok:${l.id}` }]] } };
+  return { text, markup: { inline_keyboard: [...(p.past ? ways(l, p, which) : []), ...rows, ...(x ? [[{ text: '🏋️ Сделал', callback_data: `g:${l.id}` }]] : []), back(l)] } };
+}
+const doneText = (l, p) => `${p.last.fail ? '📝' : '✅'} <b>${esc(l.title)}</b>\n${saySession(l, p.last)}`;
+function askView(d, l, extra = '') {
+  const p = plan(l, d.sets), yes = p.next?.kind === 'hand' ? null : p.next;
+  return { text: `${doneText(l, p)}${extra}\n\n${p.last.fail ? 'Бывает. Что на следующей неделе?' : '<b>Получилось?</b> Что на следующей неделе?'}${p.next?.kind === 'hand' ? `\nСейчас твой выбор: <b>${sayPlan(p.next)}</b>` : ''}`, markup: { inline_keyboard: [...(yes ? [[{ text: `${p.last.fail ? '🔁 Ещё раз' : '👍 Да, дальше'} ${sayPlan(yes)}`, callback_data: `y:${l.id}` }]] : []), ...ways(l, p, 'next', yes ? sayPlan(yes) : ''), [p.last.fail ? { text: '✅ Всё-таки вышло', callback_data: `f:${l.id}:0` } : { text: '❌ Не вышло', callback_data: `f:${l.id}:1` }, { text: '✏️ Исправить', callback_data: `e:${l.id}` }], [{ text: '↩️ Не сделано, убрать', callback_data: `u:${l.id}` }]] } };
+}
+const settled = (d, l) => { const p = plan(l, d.sets); return { text: `${p.done ? doneText(l, p) : `⚙️ <b>${esc(l.title)}</b>`}\n${p.done ? 'Следующая неделя' : 'Эта неделя'}: <b>${sayPlan(p.done ? p.next : p.now)}</b>${p.done && diff(p.now, p.next) ? ` ${diff(p.now, p.next).startsWith('−') ? '🔽' : '🔼'} ${diff(p.now, p.next)}` : ''}\nНапомню в день тренировки.`, markup: { inline_keyboard: [[{ text: 'Изменить', callback_data: `l:${l.id}` }]] } }; };
+// Поправить уже записанное: последний подход последнего дня
+const lastSet = (d, l) => { const own = d.sets.filter((s) => s.lift_id === l.id && !isTry(l, s)), day = own.reduce((a, s) => (s.date > a ? s.date : a), ''), list = own.filter((s) => s.date === day), top = Math.max(...list.map((s) => s.weight || 0)); return list.findLast((s) => (s.weight || 0) === top) || null; };
+function editView(d, l) {
+  const s = lastSet(d, l), b = (text, act) => ({ text, callback_data: `e:${l.id}:${act}` }), st = stepOf(l) || 2.5; if (!s) return cardView(d, l);
+  const rows = isCardio(l) ? [[b('−1 км/ч', 'v:-1'), b('−0,5', 'v:-0.5'), b('+0,5', 'v:0.5'), b('+1 км/ч', 'v:1')], [b('−5 мин', 'm:-5'), b('−1', 'm:-1'), b('+1', 'm:1'), b('+5 мин', 'm:5')]] : [[b(`−${kgs(st)} кг`, `w:${-st}`), b('−1', 'w:-1'), b('+1', 'w:1'), b(`+${kgs(st)} кг`, `w:${st}`)], [b('− повтор', 'r:-1'), b('+ повтор', 'r:1')], [b('− подход', 't:-1'), b('+ подход', 't:1')]];
+  return { text: `✏️ <b>${esc(l.title)}</b>, ${near(s.date)}\nЗаписано: <b>${madeText(d.sets.filter((x) => x.lift_id === l.id && x.date === s.date && !isTry(l, x)))}</b>`, markup: { inline_keyboard: [...rows, [{ text: '✅ Готово', callback_data: `q:${l.id}` }]] } };
+}
+async function amend(d, l, act, by) {
+  const s = lastSet(d, l), up = (n, lo, hi) => Math.min(hi, Math.max(lo, Math.round((n + by) * 100) / 100)); if (!s) return;
+  const v = { w: { weight: up(s.weight || 0, 0, 600) }, r: { reps: up(s.reps, 1, 1000), reps_to: null }, t: { times: up(s.times, 1, 50) }, m: { minutes: up(s.minutes || 0, 1, 600) }, v: { speed: up(speedOf(s) || 8, 1, 40), km: s.km ? Math.round(up(speedOf(s) || 8, 1, 40) * s.minutes / 6) / 10 : null } }[act]; if (!v) return;
+  await t('sets').set(s.id, v); if (act === 'w' && l.work === s.weight) await t('lifts').set(l.id, { work: v.weight }); if (act === 'm' && l.work_min === s.minutes) await t('lifts').set(l.id, { work_min: v.minutes }); if (act === 'v' && !s.fail) await t('lifts').set(l.id, { work_speed: v.speed, work_km: v.km });
 }
 async function turn(d, l, act, by) {
-  const { x, week } = knob(l, d.sets), run = isCardio(l), up = (n, lo, hi) => Math.min(hi, Math.max(lo, Math.round((n + by) * 100) / 100));
-  if (act === 'o') return t('lifts').set(l.id, { aim: null, aim_reps: null, aim_week: null });
-  if (run) return x ? t('lifts').set(l.id, { aim: up(x.minutes, 1, 600), aim_reps: null, aim_week: week }) : t('lifts').set(l.id, { work_min: up(20, 1, 600) });
+  const { x, which } = knob(l, d.sets), up = (n, lo, hi) => Math.min(hi, Math.max(lo, Math.round((n + by) * 100) / 100));
+  if (act === 'o') return setAim(l, which, null);
+  if (isCardio(l)) return !x ? t('lifts').set(l.id, { work_min: up(20, 1, 600) }) : setAim(l, which, { aim: act === 'w' ? up(x.minutes, 1, 600) : x.minutes, aim_speed: act === 'v' ? up(x.speed || 8, 1, 40) : x.speed });
   if (!x) return t('lifts').set(l.id, { work: act === 'w' ? up(0, 0, 600) : 0, work_reps: l.work_reps || 8, work_times: l.work_times || 3 });
-  if (act === 't') { await t('lifts').set(l.id, { work_times: up(x.times, 1, 20) }); return null; }
-  return t('lifts').set(l.id, { aim: act === 'w' ? up(x.w, 0, 600) : x.w, aim_reps: act === 'r' ? up(x.reps, 1, 1000) : x.reps, aim_week: week });
+  return setAim(l, which, { aim: act === 'w' ? up(x.w, 0, 600) : x.w, aim_reps: act === 'r' ? up(x.reps, 1, 1000) : x.reps, aim_times: act === 't' ? up(x.times, 1, 50) : x.times });
+}
+// Что делает нажатая кнопка: ответ – новый вид сообщения
+async function press(d, l, [kind, id, act, by], mid) {
+  const again = async (view) => { const f = await load(); return view(f, f.lifts.find((x) => x.id === l.id)); }, p = l && plan(l, d.sets), which = p?.done ? 'next' : 'now';
+  if (kind === 'L') return pickView(d); if (kind === 'x') return { gone: true };
+  if (kind === 'n') return addFresh(mid);
+  if (!l) return null;
+  if (kind === 'l' || kind === 'q') return cardView(d, l);
+  if (kind === 's' && 'wrtov'.includes(act) && Number.isFinite(Number(by))) { await turn(d, l, act, Number(by)); await refreshNotes(l.id); return again(cardView); }
+  if (kind === 'c') { const c = choices(l, p, which).find((x) => x.id === act); if (!c) return cardView(d, l); if (p.done && p.last.fail && act !== 's' && act !== 'b') await markFail(l, p.last.date, false); await setAim((await t('lifts').list()).find((x) => x.id === l.id), which, c.aim); return again(settled); }
+  if (kind === 'y') return settled(d, l);
+  if (kind === 'f' && p.done) { await markFail(l, p.last.date, act === '1'); if (act === '1' && hasAim(l)) await setAim(l, 'next', null); return again(askView); }
+  if (kind === 'u') { if (p.done) await unlog(l); return { ...(await again(cardView)), fresh: `↩️ ${esc(l.title)}: снова не сделано.` }; }
+  if (kind === 'g') { if (!p.done) { await logPlan(l, d.sets, {}); await tickLift(l, today()); } return { ...(await again(askView)), fresh: 'next' }; }
+  if (kind === 'e') { if (act && Number.isFinite(Number(by))) { await amend(d, l, act, Number(by)); await refreshNotes(l.id); return again(editView); } return editView(d, l); }
+  if (kind === 'a') { const w = d.workouts.find((x) => x.id === Number(act)); if (w && !d.of(w).some((x) => x.id === l.id)) await t('workout_lifts').add({ workout_id: w.id, lift_id: l.id, sort: d.of(w).length }); await refreshNotes(l.id); return { text: `➕ «${esc(l.title)}» теперь в тренировке «${esc(w?.title || '')}».`, fresh: 'next' }; }
+  if (kind === 'ok') return { ...settled(d, l), fresh: 'next' };
+  return null;
 }
 // Нажатия на кнопки под сообщением
 async function taps(list) {
-  const views = new Map(), chat = get('tg_chat'); let changed = false;
+  const views = new Map(), chat = get('tg_chat'); let news_ = null;
   for (const { update_id, callback_query: q } of list) {
     if (!chat || String(q.from?.id) !== chat || String(q.message?.chat?.id) !== chat) continue; // чужие нажатия не считаются
     if ((state().tap || 0) >= update_id && update_id > (state().tap || 0) - 1000) continue; // это нажатие уже обработало другое устройство
-    const [kind, id, act, by] = String(q.data || '').split(':'), d = await load(), l = d.lifts.find((x) => x.id === Number(id)), mid = q.message.message_id;
-    if (kind === 's' && l && 'wrto'.includes(act) && Number.isFinite(Number(by))) { await turn(d, l, act, Number(by)); await refreshNotes(l.id); changed = true; const f = await load(); views.set(mid, cardView(f, f.lifts.find((x) => x.id === l.id))); } else if (kind === 'l' && l) views.set(mid, cardView(d, l)); else if (kind === 'L') views.set(mid, pickView(d)); else if (kind === 'ok' && l) { const k = knob(l, d.sets); views.set(mid, { end: `⚙️ ${esc(l.title)}\n${k.which === 'now' ? 'Эта неделя' : 'Следующая неделя'}: <b>${k.x ? sayPlan(k.x) : 'не указано'}</b>` }); } else if (kind === 'x') views.set(mid, { gone: true });
+    const parts = String(q.data || '').split(':'), d = await load(), mid = q.message.message_id, v = await press(d, d.lifts.find((x) => x.id === Number(parts[1])), parts, mid).catch((e) => ({ text: `Не получилось: ${esc(e.message)}` }));
+    if (v) { views.set(mid, v); if (v.fresh) news_ = v.fresh; }
     await keep({ tap: update_id });
     call('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
   }
-  if (changed) touched();
-  for (const [message_id, v] of views) {
-    if (v.end || v.gone) await call('deleteMessage', { chat_id: chat, message_id }).catch(() => {});
-    if (v.end) await say(v.end, keys(await load(), today()), true); else if (v.text) await call('editMessageText', { chat_id: chat, message_id, text: v.text, parse_mode: 'HTML', reply_markup: v.markup }).catch((e) => { if (e.soft || e.after) throw e; });
-  }
+  if (!views.size) return; touched();
+  for (const [message_id, v] of views) if (v.gone) await call('deleteMessage', { chat_id: chat, message_id }).catch(() => {}); else await call('editMessageText', { chat_id: chat, message_id, text: v.text, parse_mode: 'HTML', reply_markup: v.markup }).catch((e) => { if (e.soft || e.after) throw e; });
+  if (news_) { const d = await load(); await say(news_ === 'next' ? ahead(d, today()) : news_, keys(d, today()), true); }
 }
 // Кнопки под полем ввода: нажал – отправил сообщение, поэтому запись не потеряется, даже если LIFE закрыт
-function keys(d, date) { const left = on(d, date).flatMap((w) => d.of(w)).filter((l, i, a) => a.indexOf(l) === i && !doneOn(d, l, date).length).map((l) => [l, target(l, d.sets, date)]).filter(([, x]) => x); return { keyboard: [...left.map(([l, x]) => [{ text: `✅ ${l.title} ${sayPlan(x)}` }]), [{ text: 'Сегодня' }, { text: 'Программа' }], [{ text: '⚙️ Веса' }, { text: 'Отмена' }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: 'жим лёжа 72,5 на 1' }; }
-const HELP = ['Я показываю веса и записываю подходы. Можно нажимать кнопки или писать:', '• <b>жим лёжа 65</b> – сделал по плану с весом 65\n• <b>жим лёжа 65 3×6</b> – три подхода по 6\n• <b>жим лёжа 65 6 6 5</b> – повторы по подходам\n• <b>жим лёжа 72,5 на 1</b> – рекорд\n• <b>жим лёжа не вышло</b> – вес не прибавлю\n• <b>бег 30 мин 4 км</b>', '<b>Поменять вес</b>, ничего не записывая: кнопка <b>⚙️ Веса</b> или <b>план жим лёжа 67,5 3×6</b>', '<b>Сегодня</b>, <b>Завтра</b>, день недели (<b>среда</b>), <b>Программа</b>, <b>Отмена</b>', 'Я отвечаю, пока LIFE где-то открыт: на ноутбуке или телефоне. Если закрыт, просто пиши: запишу, когда откроешь. Главное, открой его в течение суток, дольше Telegram сообщения не хранит.'].join('\n\n');
+function keys(d, date) { const left = on(d, date).flatMap((w) => d.of(w)).filter((l, i, a) => a.indexOf(l) === i && !doneOn(d, l, date).length).map((l) => [l, target(l, d.sets, date)]).filter(([, x]) => x); return { keyboard: [...left.map(([l, x]) => [{ text: `✅ ${l.title} ${sayPlan(x)}` }]), [{ text: 'Сегодня' }, { text: 'Программа' }], [{ text: '⚙️ Веса' }, { text: '➕ Новое' }, { text: 'Отмена' }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: 'жим лёжа 72,5 на 1' }; }
+const HELP = ['Я показываю веса и записываю подходы. Можно нажимать кнопки или писать:', '• <b>жим лёжа 65</b> – сделал по плану с весом 65\n• <b>жим лёжа 65 3×6</b> – три подхода по 6\n• <b>жим лёжа 65 6 6 5</b> – повторы по подходам\n• <b>жим лёжа 72,5 на 1</b> – рекорд\n• <b>жим лёжа не вышло</b> – вес не прибавлю\n• <b>бег 13 км/ч 30 мин</b> или <b>бег 30 мин 4 км</b>', '<b>Новое упражнение</b>: <b>новое присед 60 3×10</b>', 'После записи спрошу, получилось ли, и что делать на следующей неделе. Там же можно исправить запись или убрать «сделано».', '<b>Поменять вес</b>, ничего не записывая: кнопка <b>⚙️ Веса</b> или <b>план жим лёжа 67,5 3×6</b>', '<b>Сегодня</b>, <b>Завтра</b>, день недели (<b>среда</b>), <b>Программа</b>, <b>Отмена</b>', 'Я отвечаю, пока LIFE где-то открыт: на ноутбуке или телефоне. Если закрыт, просто пиши: запишу, когда откроешь. Главное, открой его в течение суток, дольше Telegram сообщения не хранит.'].join('\n\n');
 
 // ---------- разбор сообщений ----------
 const norm = (s) => s.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\d.,×x*\/\s–—-]/gu, ' ').replace(/(\d)\s*[хx*×]\s*(?=\d)/g, '$1×').replace(/(\d),(?=\d)/g, '$1.').replace(/\s+/g, ' ').trim();
@@ -109,7 +147,11 @@ export function findLift(text, lifts, near_ = []) {
 // Возвращает подходы [{weight, reps, times} | {minutes, km}] или null, если не понял
 export function readNumbers(raw, l, now) {
   const s = raw.replace(/свой вес/g, ' ').replace(/повтор\p{L}*|подход\p{L}*|раза?(?=\s|$)|рекорд/gu, ' ').replace(/\s+/g, ' ').trim();
-  if (isCardio(l)) { const km = /(\d+(?:\.\d+)?)\s*км/.exec(s), m = /(\d+(?:\.\d+)?)\s*(?:м(?!\p{L})|мин)/u.exec(s) || (!km && /^(\d+(?:\.\d+)?)$/.exec(s)); if (!s) return now?.minutes ? [{ minutes: now.minutes }] : null; if (!m && !(km && now?.minutes)) return null; const v = { minutes: m ? Number(m[1]) : now.minutes, km: km ? Number(km[1]) : null }; return v.minutes > 0 && v.minutes <= 600 && (v.km ?? 0) <= 200 ? [v] : null; }
+  if (isCardio(l)) {
+    if (!s) return now?.minutes ? [{ minutes: now.minutes, speed: now.speed || null, km: now.km || null }] : null;
+    const N = '(\\d+(?:\\.\\d+)?)\\s*', one = (tail) => { const m = new RegExp(N + tail, 'u').exec(s); return m ? Number(m[1]) : null; }, speed = one('км\\s*\\/?\\s*ч'), km = one('км(?!\\s*\\/?\\s*ч)'), min = one('(?:м(?!\\p{L})|мин)') ?? (speed == null && km == null && /^\d+(\.\d+)?$/.test(s) ? Number(s) : null);
+    if (min == null && speed == null && km == null) return null; const v = { minutes: min ?? (km && speed ? Math.round(km / speed * 60) : now?.minutes), speed, km }; return v.minutes > 0 && v.minutes <= 600 && (km ?? 0) <= 200 && (speed ?? 0) <= 60 ? [v] : null;
+  }
   const heavy = /кг|kg/.test(s) || !!now?.w || !now, x = s.replace(/кг|kg/g, ' ').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim(), times = now?.times || 1;
   const tail = (q, weight) => { let m; if (!q) return now?.reps || !weight ? [{ weight, reps: now?.reps || 1, reps_to: now?.to || null, times }] : null; if ((m = /^(\d+)×(\d+)(?:-(\d+))?$/.exec(q))) return [{ weight, times: Number(m[1]), reps: Number(m[2]), reps_to: m[3] ? Number(m[3]) : null }]; if (/^\d+(?:[\s/,]+\d+)*$/.test(q)) { const by = new Map(); for (const n of q.split(/[\s/,]+/).map(Number)) by.set(n, (by.get(n) || 0) + 1); return [...by].map(([reps, n]) => ({ weight, reps, times: n })); } return null; };
   let out;
@@ -118,44 +160,66 @@ export function readNumbers(raw, l, now) {
   return out?.length && out.every((v) => v.weight <= 600 && v.reps > 0 && v.reps <= 1000 && v.times > 0 && v.times <= 50) ? out : null;
 }
 const dateOf = (msg) => { const d = new Date(msg.date * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const COMMAND = { сегодня: 'today', today: 'today', завтра: 'tomorrow', программа: 'week', неделя: 'week', week: 'week', отмена: 'undo', undo: 'undo', веса: 'tune', помощь: 'help', help: 'help', start: 'help' };
+const COMMAND = { сегодня: 'today', today: 'today', завтра: 'tomorrow', программа: 'week', неделя: 'week', week: 'week', отмена: 'undo', undo: 'undo', веса: 'tune', новое: 'fresh', помощь: 'help', help: 'help', start: 'help' };
 
 const DAYS = ['понедельник', 'вторник', 'сред', 'четверг', 'пятниц', 'суббот', 'воскресень'];
 // «план жим лёжа 67,5 3×6»: поставить вес, а не записать подход
 async function setPlan(d, raw) {
   const { lift: l, rest, many } = findLift(raw, d.lifts.filter((x) => !x.archived), on(d, today()).flatMap((w) => d.of(w)).map((x) => x.id));
   if (!l) return many ? `Какое именно? ${many.slice(0, 5).map((x) => `«${esc(x)}»`).join(', ')}` : 'Не нашёл такое упражнение. Напиши, например: план жим лёжа 67,5 3×6';
-  const { x, which, week } = knob(l, d.sets), v = rest && readNumbers(rest, l, x)?.[0]; if (!v || (!isCardio(l) && x?.w && v.weight > x.w * 2)) return `${esc(l.title)}: не понял вес. Напиши, например: план ${esc(l.title.toLowerCase())} ${isCardio(l) ? '30 мин' : '67,5 3×6'}`;
-  await t('lifts').set(l.id, !x ? (isCardio(l) ? { work_min: v.minutes } : { work: v.weight, work_reps: v.reps, work_reps_to: v.reps_to, work_times: v.times }) : isCardio(l) ? { aim: v.minutes, aim_reps: null, aim_week: week } : { aim: v.weight, aim_reps: v.reps, aim_week: week, ...(v.times !== x.times && { work_times: v.times }) });
+  const { x, which } = knob(l, d.sets), v = rest && readNumbers(rest, l, x)?.[0]; if (!v || (!isCardio(l) && x?.w && v.weight > x.w * 2)) return `${esc(l.title)}: не понял вес. Напиши, например: план ${esc(l.title.toLowerCase())} ${isCardio(l) ? '30 мин' : '67,5 3×6'}`;
+  if (!x) await t('lifts').set(l.id, isCardio(l) ? { work_min: v.minutes, work_speed: v.speed, work_km: v.km } : { work: v.weight, work_reps: v.reps, work_reps_to: v.reps_to, work_times: v.times }); else await setAim(l, which, isCardio(l) ? { aim: v.minutes, aim_speed: v.speed, aim_km: v.km } : { aim: v.weight, aim_reps: v.reps, aim_times: v.times });
   await refreshNotes(l.id); const f = await load(), k = knob(f.lifts.find((y) => y.id === l.id), f.sets); return `⚙️ ${esc(l.title)}\n${which === 'now' ? 'Эта неделя' : 'Следующая неделя'}: <b>${sayPlan(k.x)}</b>`;
 }
 async function entry(d, msg, upd) {
-  const raw = norm(msg.text), date = dateOf(msg), fail = /не (выш|смог|получ|дотян|сдел)/.test(raw) || msg.text.includes('❌'), rec = /(^|\s)рекорд/.test(raw), text = raw.replace(/не (выш|смог|получ|дотян|сдел)\p{L}*/gu, ' ').replace(/(^|\s)рекорд\p{L}*/gu, ' ').replace(/\s+/g, ' ').trim();
+  const raw = norm(msg.text), date = dateOf(msg), fail = /не (выш|смог|получ|дотян|сдел)/.test(raw) || msg.text.includes('❌'), rec = /(^|\s)рекорд/.test(raw), text = raw.replace(/скорость\p{L}*\s*(\d+(?:\.\d+)?)(?!\s*км)/u, '$1 км/ч').replace(/не (выш|смог|получ|дотян|сдел)\p{L}*/gu, ' ').replace(/(^|\s)рекорд\p{L}*/gu, ' ').replace(/\s+/g, ' ').trim();
   const live_ = d.lifts.filter((l) => !l.archived), { lift, rest, many } = findLift(text, live_, on(d, date).flatMap((w) => d.of(w)).map((l) => l.id));
-  if (!lift) return many ? `Какое именно? ${many.slice(0, 5).map((x) => `«${esc(x)}»`).join(', ')}. Напиши название целиком.` : `Не нашёл упражнение: «${esc(msg.text.slice(0, 80))}». Напиши, например: жим лёжа 65 3×6`;
+  if (!lift) return many ? `Какое именно? ${many.slice(0, 5).map((x) => `«${esc(x)}»`).join(', ')}. Напиши название целиком.` : notFound(msg, upd);
   // Номер записи зависит от сообщения: два устройства не запишут одно и то же дважды
   const base = msg.date * 1e6 + (upd * 10) % 1e6; if (d.sets.some((s) => s.id === base)) return null;
   const now = target(lift, d.sets, date), list = readNumbers(rest, lift, now);
   if (!list) return `${esc(lift.title)}: не понял цифры. Напиши, например: ${esc(lift.title.toLowerCase())} ${isCardio(lift) ? '30 мин' : '65 3×6'}`;
   const old = topSet(lift, d.sets), known = Math.max(old?.weight || 0, now?.w || 0);
   if (known && list.some((v) => v.weight > known * 2)) return `${esc(lift.title)}: ${list[0].weight} кг? Это вдвое больше обычного. Проверь и напиши ещё раз.`;
-  const keepOld = Object.fromEntries(['work', 'work_reps', 'work_reps_to', 'work_times', 'work_min', 'work_km'].map((k) => [k, lift[k]])), made = [];
+  const made = [];
   for (const [i, v] of list.entries()) { const one = !isCardio(lift) && list.length === 1 && v.times === 1 && (rec || (v.reps <= 2 && v.weight > (now?.w || 0))); const cur = (await t('lifts').list()).find((l) => l.id === lift.id); made.push(await logSet(cur, { ...v, ...(one && { record: 1 }), ...(fail && { fail: 1 }) }, { id: base + i, date })); }
-  await keep({ last: { ids: made.map((m) => m.id), lift: lift.id, was: keepOld } });
+  await keep({ last: { ids: made.map((m) => m.id), lift: lift.id, date } });
   const fresh = await load(), top = topSet(lift, fresh.sets), best = !fail && old && top && top.id !== old.id && made.some((m) => m.id === top.id), l2 = fresh.lifts.find((l) => l.id === lift.id), nxt = plan(l2, fresh.sets, date).next;
-  // Все упражнения дня записаны: тренировка в плане отмечается сделанной
-  let all = ''; for (const w of on(fresh, date)) if (fresh.of(w).some((l) => l.id === lift.id) && fresh.of(w).every((l) => doneOn(fresh, l, date).length)) { await tickWorkout(w, date); all = `\n🏁 «${esc(w.title)}» записана целиком. Отличная работа!`; }
-  // Что дальше по списку
-  const left = on(fresh, date).flatMap((w) => fresh.of(w)).filter((l, i, a) => a.indexOf(l) === i && !doneOn(fresh, l, date).length), then = left[0] && target(left[0], fresh.sets, date), after = !all && left.length ? `\n\nДальше: <b>${esc(left[0].title)}</b>${then ? ` ${sayPlan(then)}` : ''}${left.length > 1 ? `\nОсталось: ${left.length}` : ''}` : '';
+  if (!made[0].record) await tickLift(lift, date);
   const less = !fail && !made[0].record && !isCardio(lift) && now && made.some((m) => m.reps < now.reps);
-  return `${fail ? '📝' : '✅'} ${esc(lift.title)}\n<b>${fail && !rest ? `${saySet(made[0]).split(' ×')[0]}, не вышло` : madeText(made)}</b>${fail || less ? '\nНичего страшного, бывает.' : ''}${best ? `\n🏆 Новый рекорд! Было ${saySet(old)}` : ''}${nxt && !made[0].record ? `\nСледующая неделя: ${sayPlan(nxt)}${nxt.kind === 'up' ? ' 🔼' : nxt.why ? `\n<i>${esc(nxt.why)}</i>` : ''}` : ''}${all}${after}`;
+  const won = best ? `\n🏆 Новый рекорд! Было ${saySet(old)}` : '', rec_ = !!made[0].record;
+  return { ask: rec_ || date !== today() ? null : lift.id, won, text: `${fail ? '📝' : '✅'} ${esc(lift.title)}\n<b>${fail && !rest ? `${saySet(made[0]).split(' ×')[0]}, не вышло` : madeText(made)}</b>${fail || less ? '\nНичего страшного, бывает.' : ''}${won}${nxt && !rec_ ? `\nСледующая неделя: ${sayPlan(nxt)}${nxt.kind === 'up' ? ' 🔼' : nxt.why ? `\n<i>${esc(nxt.why)}</i>` : ''}` : ''}` };
 }
-async function undo() { const { last } = state(); if (!last) return 'Отменять нечего.'; let n = 0; for (const id of last.ids) if (table('sets').has(id)) { await t('sets').del(id); n++; } if (table('lifts').has(last.lift)) await t('lifts').set(last.lift, last.was); await keep({ last: null }); return n ? 'Последняя запись убрана.' : 'Отменять нечего.'; }
+// Что дальше по сегодняшней тренировке
+function ahead(d, date) {
+  const own = on(d, date).flatMap((w) => d.of(w)).filter((l, i, a) => a.indexOf(l) === i), left = own.filter((l) => !doneOn(d, l, date).length), next = left[0], x = next && target(next, d.sets, date); if (!own.length) return 'Записал.';
+  return next ? `Дальше: <b>${esc(next.title)}</b>${x ? ` ${sayPlan(x)}${jump(plan(next, d.sets, date), x)}` : ''}${left.length > 1 ? `\nОсталось: ${left.length}` : '\nЭто последнее.'}` : '🏁 Тренировка записана целиком. Отличная работа!';
+}
+// ---------- новое упражнение ----------
+const HOWNEW = 'Напиши название и что сделал, например:\n<b>новое присед 60 3×10</b>\n<b>новое велосипед 20 мин</b>';
+const notFound = async (msg, upd) => { const name = msg.text.replace(/[^\p{L}\d\s.,:×x*\/–—()-]/gu, ' ').trim(); if (!/^\p{L}{3}/u.test(name) || !/\d/.test(name)) return `Не нашёл упражнение: «${esc(msg.text.slice(0, 80))}». Напиши, например: жим лёжа 65 3×6`; await keep({ fresh: { text: name.slice(0, 200), date: msg.date, upd } }); return { card: { text: `Не нашёл такое упражнение: «${esc(name.slice(0, 80))}».\nДобавить его как новое и записать?`, markup: { inline_keyboard: [[{ text: '➕ Да, добавить', callback_data: 'n' }, { text: 'Нет', callback_data: 'x' }]] } } }; };
+async function createLift(text, date, upd) {
+  text = text.replace(/скорость\p{L}*\s*(\d+(?:[.,]\d+)?)(?!\s*км)/iu, '$1 км/ч');
+  const d = await load(), at = text.search(/\d/), title = (at < 0 ? text : text.slice(0, at)).replace(/скорость\p{L}*\s*$/iu, '').replace(/[\s,.:–—-]+$/u, '').trim(), run = /\d\s*(мин|м(?!\p{L})|км)|скорость/iu.test(text); if (title.length < 2) return { text: HOWNEW };
+  const name = title[0].toUpperCase() + title.slice(1), had = d.lifts.find((l) => norm(l.title) === norm(name)), id = date * 1e6 + (upd * 10) % 1e6, l = had ? (had.archived ? await t('lifts').set(had.id, { archived: 0 }) : had) : await t('lifts').add({ id: id + 5, title: name.slice(0, 200), kind: run ? 'cardio' : 'weight' });
+  const raw = at < 0 ? '' : norm(text.slice(at)), v = raw ? readNumbers(raw, l, null) : null, msg = { date }; let i = 0;
+  if (v && !d.sets.some((s) => s.id === id)) for (const x of v) { const cur = (await t('lifts').list()).find((y) => y.id === l.id); await logSet(cur, x, { id: id + i++, date: dateOf(msg) }); }
+  if (v) await keep({ last: { ids: v.map((_, n) => id + n), lift: l.id, date: dateOf(msg) } });
+  const f = await load(), l2 = f.lifts.find((y) => y.id === l.id), now = on(f, today()), list = [...now, ...f.workouts].filter((w, n, a) => a.indexOf(w) === n && !f.of(w).some((y) => y.id === l.id)).slice(0, 8);
+  return { text: `➕ <b>${esc(l2.title)}</b>${v ? `\nЗаписал: <b>${madeText(f.sets.filter((s) => s.lift_id === l.id && s.date === dateOf(msg)))}</b>` : '\nВес пока не указан. Напиши его, например: ' + esc(l2.title.toLowerCase()) + ' 40 3×10'}${list.length ? '\n\nДобавить в программу? Тогда буду напоминать каждую неделю.' : ''}`, markup: { inline_keyboard: [...two(list.map((w) => ({ text: `${now.includes(w) ? '📍 ' : ''}${w.title}`, callback_data: `a:${l.id}:${w.id}` }))), [{ text: list.length ? 'Нет, разово' : 'Понятно', callback_data: v ? `y:${l.id}` : 'x' }]] } };
+}
+async function addFresh() { const { fresh } = state(); if (!fresh) return { gone: true }; await keep({ fresh: null }); return { ...(await createLift(fresh.text, fresh.date, fresh.upd)), fresh: 'next' }; }
+async function undo() {
+  const { last } = state(); if (!last) return 'Отменять нечего.'; const own = last.ids.map((id) => table('sets').get(id)).filter(Boolean), l = table('lifts').get(last.lift); await keep({ last: null }); if (!own.length) return 'Отменять нечего.';
+  for (const id of last.ids) if (table('sets').has(id)) await t('sets').del(id);
+  if (l) { let was = null; try { was = JSON.parse(own[0].before); } catch { /* старая запись */ } if (was) { const keys_ = ['work', 'work_reps', 'work_reps_to', 'work_times', 'work_min', 'work_km', 'work_speed', 'aim', 'aim_reps', 'aim_times', 'aim_speed', 'aim_km', 'aim_week']; await t('lifts').set(last.lift, Object.fromEntries(keys_.map((k) => [k, was[k] ?? null]))); await refreshNotes(last.lift); } const row = (await t('lifts').list()).find((x) => x.id === last.lift), rest = (await load()).sets.some((s) => s.lift_id === last.lift && s.date === last.date && !isTry(row, s)); if (!rest) await tickLift(row, last.date, false); }
+  return 'Последняя запись убрана.';
+}
 
 const say = (text, markup, quiet) => call('sendMessage', { chat_id: get('tg_chat'), text, parse_mode: 'HTML', reply_markup: markup, disable_notification: quiet || null });
 async function answer(updates) {
   await taps(updates.filter((u) => u.callback_query));
-  const lines = []; let changed = false, date = today(), tune = false;
+  const lines = [], cards = [], logs = []; let changed = false, date = today(), tune = false;
   for (const u of updates) {
     const m = u.message; if (!m?.text || m.chat?.type !== 'private') continue;
     if (!get('tg_chat')) { // знакомство: принимаем только того, у кого код из настроек LIFE
@@ -167,11 +231,16 @@ async function answer(updates) {
     const cmd = COMMAND[norm(m.text).replace(/^\//, '').split(' ')[0]], single = norm(m.text).split(' ').length === 1;
     const wd = single ? DAYS.findIndex((x) => norm(m.text).startsWith(x)) : -1; if (wd >= 0) { lines.push(dayText(await load(), addDays(today(), (wd - weekday(today()) + 7) % 7))); continue; }
     if (cmd === 'tune' && single) { tune = true; continue; }
+    if (cmd === 'fresh') { const rest = m.text.replace(/^\P{L}*/u, '').replace(/^\p{L}+[\s:]*(упражнение[\s:]*)?/iu, '').trim(); if (!rest) lines.push(HOWNEW); else { cards.push(await createLift(rest, m.date, u.update_id)); changed = true; } continue; }
     if (/^план\s/.test(norm(m.text))) { lines.push(await setPlan(await load(), norm(m.text).slice(5))); changed = true; continue; }
-    if (cmd && single) { const d = await load(); if (cmd === 'today' || cmd === 'tomorrow') { date = cmd === 'today' ? today() : addDays(today(), 1); lines.push(dayText(d, date)); date = today(); } else if (cmd === 'week') lines.push(weekText(d)); else if (cmd === 'undo') { lines.push(await undo()); changed = true; } else lines.push(HELP); } else { const x = await entry(await load(), m, u.update_id).catch((e) => `Не записал: ${esc(e.message)}`); if (x) { lines.push(x); changed = true; } }
+    if (cmd && single) { const d = await load(); if (cmd === 'today' || cmd === 'tomorrow') { date = cmd === 'today' ? today() : addDays(today(), 1); lines.push(dayText(d, date)); date = today(); } else if (cmd === 'week') lines.push(weekText(d)); else if (cmd === 'undo') { lines.push(await undo()); changed = true; } else lines.push(HELP); } else { const x = await entry(await load(), m, u.update_id).catch((e) => `Не записал: ${esc(e.message)}`); if (typeof x === 'string') lines.push(x); else if (x?.card) cards.push(x.card); else if (x) { logs.push(x); changed = true; } }
   }
+  // Одна-две записи: спрашиваю про каждую. Накопилось больше, пока LIFE был закрыт: одним списком.
+  if (logs.length > 2 || logs.some((x) => !x.ask)) lines.push(...logs.map((x) => x.text)); else for (const x of logs) { const d = await load(); cards.push(askView(d, d.lifts.find((l) => l.id === x.ask), x.won)); }
+  if (logs.length || cards.length) { const d = await load(); if (logs.length || changed) lines.push(ahead(d, today())); }
   if (changed) touched();
   if (tune) { const v = pickView(await load()); await say(v.text, v.markup, true); }
+  for (const v of cards) await say(v.text, v.markup);
   if (!lines.length) return;
   const d = await load(); let part = '';
   for (const [i, x] of lines.entries()) { if (part && (part.length + x.length > 3900)) { await say(part, keys(d, today())); part = ''; } part += (part ? '\n\n' : '') + x; if (i === lines.length - 1) await say(part, keys(d, today())); }
@@ -182,7 +251,7 @@ const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256
 // Одно и то же сообщение: сначала отправляется, потом правится на месте
 async function post(key, text, { markup, pin, quiet } = {}) {
   const all = state().sent || {}, was = all[key], sum = await hash(text); if (was?.hash === sum) return;
-  if (was?.id) { await call('editMessageText', { chat_id: get('tg_chat'), message_id: was.id, text, parse_mode: 'HTML' }).catch((e) => { if (e.soft || e.after) throw e; }); await keep({ sent: { ...(state().sent || {}), [key]: { ...was, hash: sum } } }); return; }
+  if (was?.id) { await call('editMessageText', { chat_id: get('tg_chat'), message_id: was.id, text, parse_mode: 'HTML', reply_markup: markup?.inline_keyboard ? markup : null }).catch((e) => { if (e.soft || e.after) throw e; }); await keep({ sent: { ...(state().sent || {}), [key]: { ...was, hash: sum } } }); return; }
   // Несколько устройств: отправит то, чья отметка победила после обмена
   const me = `${(await device('LIFE')).id}-${Math.random().toString(36).slice(2, 7)}`;
   if (was?.by && Date.now() - was.at < 120000) return;
@@ -197,6 +266,8 @@ async function news() {
   const now = today(), hour = new Date().getHours(), next = addDays(now, 1), quiet = hour < 8 || hour >= 21, list = on(d, now), ready = list.every((w) => d.of(w).every((l) => doneOn(d, l, now).length));
   await post('week', weekText(d), { pin: true, quiet: true });
   if (list.length) await post(now, dayText(d, now), { markup: keys(d, now), quiet });
+  // Кардио: уровень держался достаточно, сегодня пробуем больше
+  for (const l of list.flatMap((w) => d.of(w)).filter((x, i, a) => isCardio(x) && a.indexOf(x) === i)) { const p = plan(l, d.sets, now); if (p.now?.attempt && !p.done) await post(`${now}-try-${l.id}`, `🏃 <b>${esc(l.title)}</b>\nТы держал ${sayPlan(p.now.from)}. Сегодня пора попробовать больше.\n\nПо умолчанию: <b>${sayPlan(p.now)}</b>. Или выбери сам:`, { markup: { inline_keyboard: [...two(p.now.ways.map((x) => ({ text: `${x.label}: ${sayPlan({ ...x, cardio: true })}`, callback_data: `c:${l.id}:${x.id}` }))), [{ text: 'Пока так же', callback_data: `c:${l.id}:s` }]] }, quiet }); }
   if (on(d, next).length && (hour >= 20 || (ready && hour >= 12))) await post(next, dayText(d, next), { markup: keys(d, next), quiet: true });
 }
 
