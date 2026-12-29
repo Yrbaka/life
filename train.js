@@ -48,13 +48,13 @@ function runPlan(l, ses, on) {
   const now = here || !last ? { ...base, minutes: here ? last.minutes : was, kind: 'start' } : { ...base, minutes: days(last.date, on) > 14 ? was : more(last.minutes), kind: 'up', why: 'Чуть дольше, чем в прошлый раз' };
   const next = more(now.minutes); return { now, next: { ...base, minutes: next, kind: next > now.minutes ? 'up' : 'hold', why: next > now.minutes ? 'Чуть дольше' : 'Этого достаточно, дольше не нужно' } };
 }
-const byHand = (l, week, x) => (x && !x.cardio && l.aim_week === week && l.aim != null ? { ...x, w: l.aim, reps: l.aim_reps || x.reps, to: l.aim_reps ? null : x.to, kind: 'hand', why: 'Ты выбрал сам' } : x);
+const byHand = (l, week, x) => (x && l.aim_week === week && l.aim != null ? (x.cardio ? { ...x, minutes: l.aim, kind: 'hand', why: 'Ты выбрал сам' } : { ...x, w: l.aim, reps: l.aim_reps || x.reps, to: l.aim_reps ? null : x.to, kind: 'hand', why: 'Ты выбрал сам' }) : x);
 
 // Главное: прошлая неделя, эта и следующая
 export function plan(l, sets, on = today()) {
   const ses = sessions(l, sets).filter((s) => s.date <= on), wk = monday(on), next = addDays(wk, 7), last = ses.at(-1), here = ses.filter((s) => s.date >= wk), past = ses.findLast((s) => s.date < wk) || null;
   const out = { past, count: here.length, done: here.length > 0, last };
-  if (isCardio(l)) { const p = runPlan(l, ses, on); return { ...out, now: p?.now || null, next: p?.next || null }; }
+  if (isCardio(l)) { const p = runPlan(l, ses, on); if (!p) return { ...out, now: null, next: null }; const now = here.length ? p.now : byHand(l, wk, p.now), more = now === p.now ? p.next : stepOf(l) === 0 || now.minutes >= 45 ? { ...p.next, minutes: now.minutes, kind: 'hold' } : { ...p.next, minutes: Math.min(45, now.minutes + Math.max(1, Math.round(now.minutes * 0.1))), kind: 'up' }; return { ...out, now, next: byHand(l, next, more) }; }
   const d = decide(l, ses, on);
   if (!d) return { ...out, now: null, next: null };
   if (here.length && d.why !== 'Ты поменял рабочий вес') return { ...out, now: { w: last.w, reps: last.fail ? l.work_reps || last.reps : last.reps, to: null, times: last.times, kind: 'done', why: '' }, next: byHand(l, next, d) };

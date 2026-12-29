@@ -1,5 +1,5 @@
 // Создан автоматически (build.py). Приложение целиком лежит на устройстве и открывается без интернета.
-const VERSION = 'cff78579b861', CACHE = `life-${VERSION}`;
+const VERSION = '3a930b245feb', CACHE = `life-${VERSION}`;
 const FILES = {
  "api.js": "2532e09d743da74e440a6e6bc0350c9e0e65dd9af663c71dbb0e860b281d2f18",
  "app.js": "acea541e4077f9d8fe9aad0de71034a7657fba76f70626583698c0c6ecada9c9",
@@ -9,7 +9,7 @@ const FILES = {
  "devices.js": "6348562fc7a04cf29bec3220bb3a3ae5d8e4a34063c25c5830a0b60079907ee3",
  "favicon.png": "34d60634b880a06fcef64700e3a5ee5334de5eef250de0874aa94d96fc693f12",
  "forms.js": "98059b4fa1c5846841d9ef89b955813a634eb5e667226cd6a6aca0dbfca8aaf3",
- "github.js": "c9ef4611e7634673073d187637bf05f73f0f966c3ac4162a1386a2f69751df30",
+ "github.js": "4f82960b1fa237ea5c4336a6eb8634dde6d346b8141e9b7ccc62de716b6407ba",
  "habits.js": "8d001e14c8b5f1a6c9b6cf5e2641bc3bae09d7b67c119d57778f632aea7b3c01",
  "icon-192.png": "ba4e695fdd2d6791352df87057c35f640b141e7e2756f709da43dbeebdb5b7cf",
  "icon-512.png": "d1371148ac951249a088d8debeef21491cdbe4931adc91a06ac5366a43448040",
@@ -44,11 +44,11 @@ const FILES = {
  "sql-wasm.js": "694ca5b36aa3e6e71f417819d7df390b65343665fcfa5c69015ca33d93d291b3",
  "sql-wasm.wasm": "0734155c83e493983d1f2ff5b09a4fab6e35a32e9449c7e4e545756439f62d73",
  "steps.js": "0bbe3eb4aeaa9a22aff2a0f41018daba5964037f923de09d1d7996a209881ec4",
- "store.js": "fadb72e9930c1c9e7b6e7b128e6b62a0e0cb1fd622c111abca7422a56c8c4cd5",
+ "store.js": "bcdf9eb070407d6d8640ed96d71b1f1f13068ddbb85ae720bd92537c5c91876e",
  "stuff.js": "fa92691a4200bbdc959f661c290ea26a1bb49fbe740f98ada24d8b9c1c7923a6",
- "telegram.js": "391c7ca391eae20e5fc630ba8ab585a67378cfad20db9b9cc9656866eacc9fda",
+ "telegram.js": "a7fcaa864bcfea9d22ec005634439e2c86663b5a066dd33c5157f6c2a9b22c91",
  "took.js": "a0c1bfd480d56b7b83dfdcec70a5dd4227f5faafeb4215b8cabd3b75df3da8d2",
- "train.js": "127a3ae27b2ca7c3945627a450cee28c81b426eacca1dcb76a66318971173465",
+ "train.js": "e823cbdec8e9beded2415e63180815f15579430665f5cb91a916a07a21320beb",
  "transfer.js": "06b02286fafd12e16c3a8c5fd6a1d5daa093b25d87bed55a8d9cafc576ae432b",
  "ui.js": "c0f96afe788826b3a8a525e20009589def23c808a4ba8bd9e01bb11e0fa07bac",
  "view-areas.js": "bd980c0c355394cb60016ba777885d76df1d28aac4b2aa960db2cdc967e84d5e",

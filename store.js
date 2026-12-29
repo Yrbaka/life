@@ -84,9 +84,22 @@ export const soon = (ms) => { clearTimeout(timer); timer = setTimeout(sync, ms);
 export function sync() {
   if (!keys || !hub) return Promise.resolve();
   if (busy) { again = true; return busy; }
-  busy = round().then(() => { wait = 0; say('ok'); }, (e) => { wait = Math.min(300000, (wait || 7500) * 2); say(e.code === 'token' || e.code === 'missing' ? 'broken' : 'offline', e.message); })
+  busy = round().then(() => { wait = 0; say('ok'); }, (e) => { wait = Math.min(300000, (wait || 7500) * 2); say(['token', 'missing', 'key'].includes(e.code) ? 'broken' : 'offline', e.message || 'Не получилось, попробую ещё раз'); })
     .finally(() => { busy = null; clearTimeout(timer); timer = setTimeout(sync, again ? 300 : wait || (document.hidden ? 120000 : 8000)); again = false; });
   return busy;
+}
+// Всё, что есть на этом устройстве, должно лежать и в хранилище. Если там чего-то не хватает (или пропал ключ), возвращаем отсюда.
+let looked = false; // хотя бы раз за запуск сверяем список целиком
+const keyText = () => JSON.stringify(conf.vault, null, 1);
+async function heal(list) {
+  const back = {}, sha = list['key.json'];
+  if (!sha) back['key.json'] = keyText();
+  else if (sha !== conf.keySha) { const there = await hub.read(sha).then(JSON.parse).catch(() => null); if (there?.key === conf.vault.key) { conf = { ...conf, keySha: sha }; await putMeta('conf', conf); } else back['key.json'] = keyText(); }
+  for (const x of files.values()) if (x.body && !x.dirty && !(x.path in list)) x.dirty = true;
+  const lost = [...table('files').values()].map((f) => `f/${f.blob}`).filter((path) => !(path in list));
+  for (const path of lost) await bx('readwrite', (s) => { const q = s.get(path); q.onsuccess = () => { if (q.result?.up) s.put({ ...q.result, up: false }, path); }; });
+  looked = true;
+  return back;
 }
 async function round() {
   let eaten = [];
@@ -94,14 +107,15 @@ async function round() {
     const head = await hub.head();
     if (!head) throw new Error('Хранилище пустое, хотя ключ уже был создан');
     const dirty = () => [...files].filter(([, x]) => x.dirty);
-    let tree = null, mail = {};
-    if (head !== conf.head || dirty().length || eaten.length) {
+    let tree = null, mail = {}, back = {};
+    if (!looked || head !== conf.head || dirty().length || eaten.length) {
       if (dirty().length) say('sending');
       const now = await hub.files(head);
       tree = now.tree;
       await remember(now.files);
       mail = Object.fromEntries(Object.entries(now.files).filter(([p]) => p.startsWith('steps/')));
       if (head !== conf.head) await pull(now.files, head);
+      back = await heal(now.files); // после pull: значит, наш ключ к этим записям подходит
       // Шаги с айфона приходят открытым файлом: забираем в зашифрованную таблицу, а сам файл убираем
       for (const [path, sha] of Object.entries(mail)) if (inbox && !eaten.includes(path)) { await inbox(await hub.read(sha), path); eaten.push(path); listeners.forEach((f) => f('data')); }
     }
@@ -109,9 +123,10 @@ async function round() {
     await writing;
     const batch = dirty().map(([name, x]) => ({ name, x, rows: x.rows, body: x.body }));
     const gone = Object.fromEntries(eaten.filter((p) => p in mail).map((p) => [p, null]));
-    if (!batch.length && !Object.keys(gone).length) return pushBlobs();
+    if (!batch.length && !Object.keys(gone).length && !Object.keys(back).length) return pushBlobs();
+    if (!tree) continue; // запись появилась только что: без списка файлов отправлять нельзя, новый набор стёр бы остальные
     try {
-      const made = await hub.commit(head, tree, Object.fromEntries(batch.map((b) => [b.x.path, b.body])), gone);
+      const made = await hub.commit(head, tree, { ...back, ...Object.fromEntries(batch.map((b) => [b.x.path, b.body])) }, gone);
       conf = { ...conf, head: made };
       const now = (await hub.files(made)).files;
       await lock(async () => { for (const b of batch) { await catchUp(b.name, b.x); b.x.sha = now[b.x.path]; if (b.x.rows === b.rows) b.x.dirty = false; await saveFile(b.name, b.x); } });
@@ -124,10 +139,11 @@ async function round() {
   throw new Error('Другое устройство сейчас тоже сохраняет, попробую ещё раз');
 }
 const lock = (fn) => { const job = writing.then(() => alone(fn)); writing = job.catch(() => {}); return job; };
+const opened = (path, text) => unseal(keys, text, path).catch(() => { throw Object.assign(new Error('Записи зашифрованы другим ключом. Открой LIFE на устройстве, где всё на месте, подожди минуту и подключи это заново.'), { code: 'key' }); });
 async function pull(list, head) {
   const known = new Map([...files].map(([n, x]) => [x.path, x.sha])), need = Object.entries(list).filter(([p, sha]) => p.startsWith('d/') && known.get(p) !== sha);
   const got = [];
-  for (let i = 0; i < need.length; i += 6) got.push(...await Promise.all(need.slice(i, i + 6).map(async ([path, sha]) => ({ path, sha, ...(await unseal(keys, await hub.read(sha), path)) }))));
+  for (let i = 0; i < need.length; i += 6) got.push(...await Promise.all(need.slice(i, i + 6).map(async ([path, sha]) => ({ path, sha, ...(await opened(path, await hub.read(sha))) }))));
   let changed = false, met = false;
   await lock(async () => {
     for (const g of got) {
@@ -209,7 +225,7 @@ async function load() {
   await Promise.all(paths.map(async (path, i) => { const { name, rows: data } = await unseal(keys, rows[i].body, path); see(data); files.set(name, { rows: data, path, sha: rows[i].sha, dirty: rows[i].dirty, body: rows[i].body, rev: rows[i].rev }); }));
 }
 async function start() {
-  hub = github({ ...conf, token: await unseal(keys, conf.token, 'token') });
+  hub = github({ ...conf, token: await unseal(keys, conf.token, 'token') }); looked = false;
   await load();
   remote = (await getMeta('remote')) || {};
   navigator.storage?.persist?.().catch(() => {});
@@ -236,7 +252,7 @@ export async function connect({ owner, repo, token, password, remember = true })
   const h = github({ owner, repo, token }), info = await h.check();
   if (!info.isPrivate) throw new Error('Это хранилище публичное. Сделай его приватным: Settings → General → Change visibility.');
   let head = await h.head(), vault = null, k;
-  if (head) { const { files: list } = await h.files(head); if (list['key.json']) vault = JSON.parse(await h.read(list['key.json'])); }
+  if (head) { const { files: list } = await h.files(head); if (list['key.json']) vault = JSON.parse(await h.read(list['key.json'])); else if (Object.keys(list).some((p) => p.startsWith('d/'))) throw new Error('В хранилище есть записи, но пропал ключ. Открой LIFE на устройстве, где всё на месте, и подожди минуту: ключ вернётся сам.'); }
   const fresh = !vault;
   if (vault) k = await openVault(password, vault);
   else {
@@ -251,7 +267,7 @@ export async function connect({ owner, repo, token, password, remember = true })
   await putMeta('conf', conf);
   if (remember) await putMeta('keys', k); else await delMeta('keys');
   await start();
-  for (let i = 0; i < 3; i++) { await sync(); if (status.state === 'ok') return fresh; await new Promise((ok) => { setTimeout(ok, 1000); }); }
+  for (let i = 0; i < 3; i++) { await sync(); if (status.state === 'ok') return fresh; if (status.state === 'broken') { conf = null; keys = hub = null; await delMeta('conf'); await delMeta('keys'); break; } await new Promise((ok) => { setTimeout(ok, 1000); }); }
   throw new Error(status.text);
 }
 export async function setToken(token) { const h = github({ ...conf, token }); await h.check(); conf = { ...conf, token: await seal(keys, token, 'token') }; await putMeta('conf', conf); hub = h; await sync(); if (status.state === 'broken') throw new Error(status.text); }

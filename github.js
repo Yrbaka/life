@@ -41,6 +41,7 @@ export function github({ owner, repo, token }) {
     async firstFile(path, text) { await call(`/contents/${path}`, 'PUT', { message: 'LIFE', content: btoa(text) }); },
     // Один коммит на все изменённые файлы. Если кто-то успел раньше, GitHub ответит конфликтом и ничего не затрёт.
     async commit(parent, tree, files, links = {}) {
+      if (!tree) throw new RemoteError('Нет списка файлов', 'conflict'); // без основы GitHub оставил бы только новые файлы
       const next = await call('/git/trees', 'POST', { base_tree: tree, tree: Object.entries(files).map(([path, content]) => ({ path, mode: '100644', type: 'blob', content })).concat(Object.entries(links).map(([path, sha]) => ({ path, mode: '100644', type: 'blob', sha }))) });
       const made = await call('/git/commits', 'POST', { message: 'LIFE', tree: next.sha, parents: [parent] });
       await call(`/git/refs/heads/${encodeURIComponent(branch)}`, 'PATCH', { sha: made.sha, force: false });
