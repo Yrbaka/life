@@ -1,3 +1,4 @@
+import { isCardio } from './backend.js';
 // Окна создания и редактирования. Одно и то же окно открывается из любого раздела.
 import { praise } from './praise.js';
 import { S, h, areaOf, ib, mins, form, menu, dialog, ask, areaField, today, addDays, weekday, near, toast, icon, brief } from './ui.js';
@@ -127,14 +128,19 @@ export function openEvent(ev) {
 }
 
 const guess = (id) => { const s = guessScale(id); return s === 'percent' ? 'steps' : s; };
-export function goalForm(row, extra = {}) {
+// Число и упражнение из названия: «Пожать 100 кг» → 100 кг, жим лёжа
+const numGuess = (title = '', lifts = []) => { const m = /(\d+(?:[.,]\d+)?)\s*(кг|км|грн|\$|€|мин|раз)?/i.exec(title), has = (re) => lifts.find((l) => re.test(l.title)); return { num_to: m ? Number(m[1].replace(',', '.')) : null, unit: m?.[2]?.toLowerCase() || 'кг', lift_id: !m || (m[2] && !/кг/i.test(m[2])) ? null : (/жим|пожать|жать/i.test(title) ? has(/^жим.*л[её]жа/i) || has(/жим/i) : /присе/i.test(title) ? has(/присе/i) : /станов|тягу?/i.test(title) ? has(/станов/i) || has(/тяг/i) : null)?.id || null }; };
+export async function goalForm(row, extra = {}) {
+  const lifts = (await t('lifts').list()).filter((l) => !l.archived && !isCardio(l));
   const value = row || { start_date: today(), status: 'active', ...extra };
   let picked = value.scale; // пока не выбрано руками, вид прогресса подсказывает направление
-  const el = form({ title: row ? 'Цель' : 'Новая цель', value: { ...value, scale: picked || (row ? 'percent' : guess(value.area_id)) }, fields: [
+  const el = form({ title: row ? 'Цель' : 'Новая цель', value: { ...numGuess(value.title, lifts), ...Object.fromEntries(Object.entries(value).filter(([k, v]) => v != null && !(k === 'unit' && !v))), ...(row?.num_to != null && { lift_id: row.lift_id }), scale: picked || (row ? 'percent' : guess(value.area_id)) }, fields: [
     { name: 'title', label: 'Какой результат хочешь', required: true, placeholder: 'Пожать 100 кг' }, { name: 'why', label: 'Зачем мне это', placeholder: 'Чтобы чувствовать себя сильнее' }, areaField(),
     { name: 'start_date', label: 'Начало', type: 'date', half: true }, { name: 'due_date', label: 'Желаемый срок', type: 'date', half: true },
-    { name: 'scale', label: 'Чем измерять', type: 'select', options: [...Object.entries(SCALES).map(([k, s]) => [k, s.label]), ['steps', 'Этапы, считается само'], ['percent', 'Проценты, двигаю сам']] },
+    { name: 'scale', label: 'Чем измерять', type: 'select', options: [...Object.entries(SCALES).map(([k, s]) => [k, s.label]), ['number', 'Килограммы или другое число'], ['steps', 'Этапы, считается само'], ['percent', 'Проценты, двигаю сам']] },
     rankField(value),
+    { name: 'lift_id', label: 'Брать из зала', type: 'select', options: [['', 'Нет, впишу сам'], ...lifts.map((l) => [l.id, l.title])], show: (v) => v.scale === 'number' },
+    { name: 'num_to', label: 'Сколько хочешь', type: 'decimal', half: true, placeholder: '100', show: (v) => v.scale === 'number' }, { name: 'unit', label: 'В чём считать', half: true, placeholder: 'кг', show: (v) => v.scale === 'number' }, { name: 'num_now', label: 'Сколько сейчас', type: 'decimal', half: true, show: (v) => v.scale === 'number' && !v.lift_id }, { name: 'num_from', label: 'С чего начал (если нужно)', type: 'decimal', half: true, show: (v) => v.scale === 'number' },
     { name: 'progress', label: 'Прогресс', type: 'range', half: true, show: (v) => v.scale === 'percent' }, { name: 'status', label: 'Статус', type: 'select', half: true, options: STATUS },
     { name: 'description', label: 'Описание', type: 'textarea' },
   ], save: async (v) => {
@@ -142,9 +148,14 @@ export function goalForm(row, extra = {}) {
       delete v.progress; // считается сервером по Elo или MMR
       if (v.rank_now == null || v.rank_to == null) throw new Error(v.rank_now == null ? 'Выбери, какое звание сейчас' : 'Выбери, какое звание хочешь');
     }
+    if (v.scale === 'number') {
+      const n = (x) => (x == null || String(x).trim() === '' ? null : Number(String(x).replace(',', '.'))); delete v.progress; for (const k of ['num_to', 'num_now', 'num_from']) if (k in v) v[k] = n(v[k]);
+      if (!Number.isFinite(v.num_to)) throw new Error('Впиши, сколько хочешь: например, 100'); if (!v.lift_id && !Number.isFinite(v.num_now)) throw new Error('Впиши, сколько сейчас'); v.lift_id = v.lift_id ? Number(v.lift_id) : null; v.unit = v.lift_id ? 'кг' : v.unit || 'кг'; if (v.lift_id) delete v.num_now;
+    }
     if (v.status === 'done' && !row?.finished) v.finished = today();
     if (v.status !== 'done') v.finished = null;
     const g = row ? await t('goals').set(row.id, v) : await t('goals').add({ ...extra, ...v });
+    if (g.scale === 'number' && g.lift_id) await t('lifts').set(g.lift_id, { goal: g.num_to, goal_date: g.due_date }); // зал тоже знает о цели
     if (row) { await S.refresh(); setTimeout(() => praise(row, g), 60); } else location.hash = `#/goal/${g.id}`;
   }, remove: row && (async () => { if (await ask('Удалить цель?', `«${row.title}» удалится вместе с этапами. Проекты и дела останутся.`, 'Удалить')) { if (location.hash === `#/goal/${row.id}`) location.hash = '#/goals'; act(() => t('goals').del(row.id)); } }) });
   const scale = el.querySelector('#f-scale'), area = el.querySelector('#f-area_id');

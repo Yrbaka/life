@@ -39,6 +39,20 @@ export function ladder(g) {
   return h('div.rank', badge(g.scale, g.rank_now), h('div.grow', h('div.rankhead', h('strong', now.name), !won && h('span.muted.small', to.name)), h('div.ladder', { role: 'img', 'aria-label': `Сейчас ${now.name}, цель ${to.name}` }, parts), h('p.muted.small.num', note)), !won && badge(g.scale, g.rank_to, { class: `${g.scale} aim` }));
 }
 
+// ---------- цель числом: килограммы, километры, гривны ----------
+export const isNum = (g) => g.scale === 'number' && g.num_to != null;
+const n2 = (n) => String(Math.round(n * 100) / 100).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))(?<!,\d*)/g, ' ');
+export const sayNum = (g, n) => `${n2(n)} ${g.unit || 'кг'}`;
+export const numWon = (g) => g.num_now != null && (g.num_to < (g.num_from || 0) ? g.num_now <= g.num_to : g.num_now >= g.num_to);
+// Ступени по дороге: каждые 10 кг, каждые 5 кг – столько, чтобы вышло не больше десяти
+export function marks(g) { const a = g.num_from || 0, b = g.num_to, all = Math.abs(b - a); if (!all) return [b]; let step = 0.1; for (const m of [0.1, 1, 10, 100, 1000, 1e4, 1e5, 1e6]) { const f = [1, 2, 2.5, 5].map((x) => x * m).find((x) => all / x <= 10); if (f) { step = f; break; } } const out = [], dir = b > a ? 1 : -1; let x = dir > 0 ? Math.floor(a / step + 1 + 1e-9) * step : Math.ceil(a / step - 1 - 1e-9) * step; while (dir > 0 ? x < b - 1e-9 : x > b + 1e-9) { out.push(Math.round(x * 100) / 100); x += dir * step; } return [...out, b]; }
+export const reached = (g, n, mark) => (g.num_to < (g.num_from || 0) ? n <= mark : n >= mark);
+export function numLine(g) {
+  const from = g.num_from || 0, now = g.num_now ?? from, list = [from, ...marks(g)];
+  const parts = list.slice(1).map((b, i) => { const a = list[i]; return h('span', { title: sayNum(g, b), style: { flexGrow: Math.abs(b - a), '--c': 'var(--accent)' } }, h('i', { style: { width: `${Math.max(0, Math.min(1, (now - a) / (b - a))) * 100}%` } })); });
+  return h('div.rank.numline', h('div.grow', h('div.rankhead', h('strong', sayNum(g, now)), h('span.muted.small', `цель ${sayNum(g, g.num_to)}`)), h('div.ladder', { role: 'img', 'aria-label': `Сейчас ${sayNum(g, now)}, цель ${sayNum(g, g.num_to)}` }, parts), h('p.muted.small.num', numWon(g) ? 'Цель достигнута' : `осталось ${sayNum(g, Math.abs(g.num_to - now))}${g.num_from ? `, начинал с ${sayNum(g, from)}` : ''}`)));
+}
+
 // Что изменилось за период, для «Истории»
 export function rankDelta(g) {
   if (g.rank_from == null) return 'За период без изменений';

@@ -2,10 +2,12 @@
 import { S, h, icon, btn, ib, dialog, form, menu, toast } from './ui.js';
 import { t, act, removeRow } from './api.js';
 import { putBlob, blobUrl } from './store.js';
+import { sketch } from './draw.js';
 
 const MAX = 20 * 1024 * 1024;
 export const bytes = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} КБ` : `${(n / 1048576).toFixed(1).replace('.', ',')} МБ`);
 const isPic = (f) => /^image\/(png|jpe?g|webp|gif|avif)$/.test(f.mime);
+const canDraw = (mime) => /^image\/(png|jpe?g|webp|avif)$/.test(mime);
 const isVideo = (f) => /^video\//.test(f.mime);
 
 // Фото с телефона ужимаются до разумного размера, гифки и мелкие картинки остаются как есть
@@ -59,14 +61,16 @@ async function save(f) {
 }
 export function view(list, at, move) {
   let i = at, el;
-  const stage = h('div.stagebox'), name = h('p.muted.small');
+  const stage = h('div.stagebox'), name = h('p.muted.small'), pencil = btn('Рисовать', () => redraw(), { ic: 'brush' });
+  // Рисунок встаёт на место прежнего фото, старое можно вернуть
+  const redraw = async () => { const f = list[i], file = await sketch(await blobUrl(f.blob, f.mime), f.name); if (!file) return; el.close(); await act(async () => { const [n] = await attach(f.owner, f.owner_id, [file]); await t('files').set(n.id, { name: file.name }); await removeRow('files', f.id, 'Рисунок сохранён вместо прежнего фото'); }); };
   const show = async () => {
-    const f = list[i]; name.textContent = `${f.name}, ${bytes(f.size)}${list.length > 1 ? `, ${i + 1} из ${list.length}` : ''}`;
+    const f = list[i]; pencil.hidden = !canDraw(f.mime); name.textContent = `${f.name}, ${bytes(f.size)}${list.length > 1 ? `, ${i + 1} из ${list.length}` : ''}`;
     stage.replaceChildren(h('p.muted', 'Открываю…'));
     try { const u = await blobUrl(f.blob, f.mime); if (list[i] === f) stage.replaceChildren(isVideo(f) ? h('video', { src: u, controls: true, playsinline: true }) : h('img', { src: u, alt: f.name })); } catch (e) { stage.replaceChildren(h('p.muted', e.message)); }
   };
   const go = (n) => { i = (i + n + list.length) % list.length; show(); };
-  el = dialog('Просмотр', h('div', stage, h('div.row.wrap', { style: { marginTop: '12px' } }, list.length > 1 && [ib('chevron-left', 'Предыдущее', () => go(-1)), ib('chevron-right', 'Следующее', () => go(1))], h('div.grow', name), move && ib('folder-input', 'В папку', () => { el.close(); move(list[i]); }), ib('download', 'Скачать', () => save(list[i])),
+  el = dialog('Просмотр', h('div', stage, h('div.row.wrap', { style: { marginTop: '12px' } }, list.length > 1 && [ib('chevron-left', 'Предыдущее', () => go(-1)), ib('chevron-right', 'Следующее', () => go(1))], h('div.grow', name), move && ib('folder-input', 'В папку', () => { el.close(); move(list[i]); }), pencil, ib('download', 'Скачать', () => save(list[i])),
     ib('trash-2', 'Удалить', () => { el.close(); removeRow('files', list[i].id, 'Файл удалён'); }))), { cls: 'photo' });
   el.addEventListener('keydown', (e) => { if (list.length > 1 && e.key === 'ArrowRight') go(1); if (list.length > 1 && e.key === 'ArrowLeft') go(-1); });
   show();
@@ -80,13 +84,15 @@ export const strip = (list, max = 4) => list.length > 0 && h('div.strip', list.s
 export async function filesOf(owner) { const out = {}; for (const f of await t('files').list({ owner })) (out[f.owner_id] ||= []).push(f); return out; }
 
 // Снимок, который ещё не сохранён: посмотреть крупно до записи
-function peek(x) { const video = /^video\//.test(x.file.type); dialog('Просмотр', h('div', h('div.stagebox', video ? h('video', { src: x.url, controls: true, playsinline: true }) : h('img', { src: x.url, alt: x.file.name || 'Фото' })), h('p.muted.small', { style: { marginTop: '10px' } }, `${x.file.name || 'Скриншот'}, ${bytes(x.file.size)}. Ещё не сохранено.`)), { cls: 'photo' }); }
+function peek(x, changed) { const video = /^video\//.test(x.file.type); const el = dialog('Просмотр', h('div', h('div.stagebox', video ? h('video', { src: x.url, controls: true, playsinline: true }) : h('button.look', { type: 'button', 'aria-label': 'Рисовать на фото', onclick: () => edit() }, h('img', { src: x.url, alt: x.file.name || 'Фото' }))), h('div.row.wrap', { style: { marginTop: '10px' } }, h('p.muted.small.grow', `${x.file.name || 'Скриншот'}, ${bytes(x.file.size)}. Ещё не сохранено.`), canDraw(x.file.type) && btn('Рисовать', () => edit(), { ic: 'brush', kind: 'primary' }))), { cls: 'photo' });
+  async function edit() { if (!canDraw(x.file.type)) return; const file = await sketch(x.url, x.file.name || 'Скриншот.png'); if (!file) return; URL.revokeObjectURL(x.url); x.file = file; x.url = URL.createObjectURL(file); el.close(); changed(); }
+}
 // Поле «Фото» в окне: новые снимки прикрепятся после сохранения записи
 export function photoField(owner, row, have = []) {
   let fresh = [], gone = new Set();
   const box = h('div.photos');
-  const draw = () => box.replaceChildren(...have.filter((f) => !gone.has(f)).map((f) => cell(thumb(f), () => gone.add(f), () => { const l = have.filter((y) => !gone.has(y)); view(l, l.indexOf(f)); })), ...fresh.map((x) => cell(h('span.thumb', !x.url ? icon('file-text') : /^video/.test(x.file.type) ? h('video', { src: x.url, muted: true, preload: 'metadata' }) : h('img', { src: x.url, alt: '' })), () => { fresh = fresh.filter((y) => y !== x); }, x.url && (() => peek(x)))),
-    h('button.addphoto', { type: 'button', onclick: async () => add(await pick({ accept: 'image/*,video/mp4,video/webm' })) }, icon('image'), h('small', 'Фото')));
+  const draw = () => box.replaceChildren(...have.filter((f) => !gone.has(f)).map((f) => cell(thumb(f), () => gone.add(f), () => { const l = have.filter((y) => !gone.has(y)); view(l, l.indexOf(f)); })), ...fresh.map((x) => cell(h('span.thumb', !x.url ? icon('file-text') : /^video/.test(x.file.type) ? h('video', { src: x.url, muted: true, preload: 'metadata' }) : h('img', { src: x.url, alt: '' })), () => { fresh = fresh.filter((y) => y !== x); }, x.url && (() => peek(x, draw)))),
+    h('button.addphoto', { type: 'button', onclick: async () => add(await pick({ accept: 'image/*,video/mp4,video/webm' })) }, icon('image'), h('small', 'Фото')), fresh.some((x) => canDraw(x.file.type)) ? h('p.muted.small.phint', 'Нажми на фото, чтобы рисовать на нём.') : '');
   const cell = (el, off, look) => h('span.cell', look ? h('button.look', { type: 'button', 'aria-label': 'Посмотреть крупно', onclick: look }, el) : el, h('button.off', { type: 'button', 'aria-label': 'Убрать фото', onclick: () => { off(); draw(); } }, icon('x')));
   const add = (list) => { fresh.push(...list.map((file) => ({ file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null }))); draw(); };
   draw();

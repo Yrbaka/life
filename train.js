@@ -139,6 +139,13 @@ export function diff(a, b) {
   const w = one(more(a.w, b.w), 'кг'); if (w) return w; const n = one((b.times || 0) - (a.times || 0), 'подх.'), k = one((b.to || b.reps || 0) - (a.to || a.reps || 0), 'повт.'); return n && k ? `${n}, ${k}` : n || k;
 }
 
+// Больше, меньше или столько же: 1, −1, 0. Вес важнее, потом общее число повторов.
+export function trend(a, b) {
+  if (!a || !b) return 0; const s = (x, y, d) => (x == null || y == null || Math.abs(y - x) < d ? 0 : Math.sign(y - x));
+  if (b.cardio) return s(a.speed, b.speed, 0.05) || s(a.minutes, b.minutes, 0.5) || (a.km && b.km ? s(a.km, b.km, 0.05) : 0);
+  return s(a.w, b.w, 0.01) || s((a.to || a.reps) * a.times, (b.to || b.reps) * b.times, 0.5);
+}
+
 // ---------- запись ----------
 const KEPT = ['work', 'work_reps', 'work_reps_to', 'work_times', 'work_min', 'work_km', 'work_speed', ...Object.keys(NONE)];
 // Рабочий вес меняется вместе с записью, пробы максимума его не трогают. Что было до записи, хранится в ней же: её можно снять.

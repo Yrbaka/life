@@ -1,7 +1,7 @@
 // Цели: карточки с картинкой, путь из этапов, стена побед. Проекты: последовательность шагов.
 import { S, h, btn, ib, icon, tick, section, bar, areaOf, areaIcon, colorOf, short, near, menu, toast, today, plural, brief } from './ui.js';
 import { t, act, removeRow } from './api.js';
-import { ladder, isRanked } from './ranks.js';
+import { ladder, isRanked, isNum, numLine } from './ranks.js';
 import { goalForm, projectForm, taskForm, calBtn } from './forms.js';
 import { filesOf, pick, upload, thumb } from './media.js';
 import { cheer, lateCheer, quick, goalPath, goalNews } from './praise.js';
@@ -36,7 +36,7 @@ const due = (g) => { if (!g.due_date || g.status === 'done') return ''; const n 
 export function goalCard(g, steps = [], pic = null, news = null) {
   const own = steps.filter((s) => s.goal_id === g.id).sort(byId), next = own.find((s) => !s.done);
   return h('a.gcard', { href: `#/goal/${g.id}`, 'data-f': `goal${g.id}`, class: g.status, style: { '--c': colorOf(g.area_id) } }, cover(g, pic), h('span.gbody', h('b.gname', g.title), g.why && h('span.gwhy', brief(g.why, 110)),
-    g.status === 'done' ? h('span.gwon', icon('trophy'), g.finished ? `Достигнуто ${near(g.finished)}` : 'Достигнуто') : [isRanked(g) ? h('span.gladder', ladder(g)) : h('span.gline', bar(g.progress), h('span.num', own.length && g.scale === 'steps' ? `${own.filter((s) => s.done).length} из ${own.length}` : `${g.progress}%`)),
+    g.status === 'done' ? h('span.gwon', icon('trophy'), g.finished ? `Достигнуто ${near(g.finished)}` : 'Достигнуто') : [isRanked(g) || isNum(g) ? h('span.gladder', isNum(g) ? numLine(g) : ladder(g)) : h('span.gline', bar(g.progress), h('span.num', own.length && g.scale === 'steps' ? `${own.filter((s) => s.done).length} из ${own.length}` : `${g.progress}%`)),
       news, next && h('span.gnext', h('small.muted', 'Следующий шаг'), brief(next.title, 80)), h('small.muted', [areaOf(g.area_id)?.name, due(g), STATUS[g.status]].filter(Boolean).join(', '))]));
 }
 export async function goalCards(goals) { const [steps, files] = await Promise.all([t('steps').list(), filesOf('goals')]); const news = await Promise.all(goals.map((g) => (g.status === 'active' ? goalNews(g) : null))); return h('div.gcards', goals.map((g, i) => goalCard(g, steps, newest(files[g.id]), news[i]))); }
@@ -47,7 +47,7 @@ const win = (g) => act(async () => { await t('goals').set(g.id, { status: 'done'
 export async function goalView([id]) {
   const g = (await t('goals').list()).find((x) => x.id === Number(id));
   if (!g) return h('div', h('h1', 'Этой цели больше нет'), h('p', { style: { marginTop: '14px' } }, h('a.btn', { href: '#/goals' }, 'Все цели')));
-  const [raw, tasks, projects, files] = await Promise.all([t('steps').list({ goal_id: g.id }), t('tasks').list({ goal_id: g.id }), t('projects').list({ goal_id: g.id }), t('files').list({ owner: 'goals', owner_id: g.id })]), steps = raw.sort(byId), pic = newest(files), next = steps.find((s) => !s.done), ready = g.status === 'active' && ((!isRanked(g) && steps.length > 0 && !next) || g.progress >= 100);
+  const [raw, tasks, projects, files] = await Promise.all([t('steps').list({ goal_id: g.id }), t('tasks').list({ goal_id: g.id }), t('projects').list({ goal_id: g.id }), t('files').list({ owner: 'goals', owner_id: g.id })]), steps = raw.sort(byId), pic = newest(files), next = steps.find((s) => !s.done), ready = g.status === 'active' && ((!isRanked(g) && !isNum(g) && steps.length > 0 && !next) || g.progress >= 100);
   const path = await goalPath(g); setTimeout(() => lateCheer([g]), 400);
   const input = h('input', { placeholder: steps.length ? 'Ещё один этап' : 'Первый этап, самый маленький', 'aria-label': 'Новый этап', maxlength: 300, 'data-f': 'newstep' });
   const image = async () => { const [f] = await pick({ accept: 'image/*', many: false }); if (!f) return; const made = await upload('goals', g.id, [f]); if (made) for (const x of files) await t('files').del(x.id); };
@@ -55,7 +55,7 @@ export async function goalView([id]) {
   return h('div.goalpage', { style: { '--c': colorOf(g.area_id) } }, h('div.ghero', cover(g, pic, !matchMedia('(max-width: 760px)').matches), h('div.gtop', btn('Цели', () => { location.hash = '#/goals'; }, { ic: 'chevron-left' }), btn(pic ? 'Другая картинка' : 'Своя картинка', image, { ic: 'image' }), pic && ib('x', 'Убрать картинку', () => act(async () => { for (const x of files) await t('files').del(x.id); }))),
     h('div.gtitle', h('h1', g.title), h('p', [areaOf(g.area_id)?.name, due(g), STATUS[g.status]].filter(Boolean).join(', ')))),
   h('button.gwhybig', { type: 'button', onclick: () => goalForm(g) }, g.why ? [h('small', 'Зачем мне это'), h('span', g.why)] : [h('small', 'Зачем мне это'), h('span.muted', 'Напиши одной строчкой. Поможет, когда станет лень.')]),
-  isRanked(g) ? h('div.gmeter', ladder(g)) : h('div.gmeter.row', bar(g.progress), h('b.num', `${g.progress}%`)), quick(g),
+  isRanked(g) ? h('div.gmeter', ladder(g)) : isNum(g) ? h('div.gmeter', numLine(g)) : h('div.gmeter.row', bar(g.progress), h('b.num', `${g.progress}%`)), quick(g), g.status === 'active' && !isNum(g) && !isRanked(g) && /\d\s*кг/i.test(g.title) && h('p.kgtip', btn('Считать в килограммах, а не в процентах', () => goalForm({ ...g, scale: 'number' }), { ic: 'dumbbell' })),
   g.status === 'done' ? h('p.gwon.big', icon('trophy'), g.finished ? `Достигнуто ${near(g.finished)}` : 'Достигнуто') : ready && h('div.gready', h('b', 'Похоже, ты дошёл до вершины.'), btn('Цель достигнута', () => win(g), { ic: 'trophy', kind: 'primary' })),
   h('div.cols', h('div', section('Путь к цели', steps.length > 0 && h('span.muted.num', `${steps.filter((s) => s.done).length} из ${steps.length}`), steps.length ? h('ol.path', steps.map(stage)) : h('p.empty', 'Разбей цель на этапы. Первый пусть будет таким, чтобы сделать его сегодня.'),
     h('form.inline', { onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) act(() => t('steps').add({ goal_id: g.id, title: input.value })); } }, input, h('button.btn', 'Добавить'))), path),

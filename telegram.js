@@ -1,9 +1,9 @@
 // Личный бот в Telegram. Сервера нет: ботом работает само открытое LIFE, а между ними только Telegram.
-// Уходит только зал: названия упражнений, веса и повторы. Отвечает бот одному человеку.
+// Уходит зал (упражнения, веса, повторы) и питание, если оно включено в настройках. Отвечает бот одному человеку.
 import { S, h, btn, icon, form, dialog, toast, today, addDays, weekday, WD, monday, dayName, long, near } from './ui.js';
 import { t, api } from './api.js';
 import { table, write, sync, status, onChange, touched, device } from './store.js';
-import { isCardio } from './backend.js';
+import { isCardio, kcalOf } from './backend.js';
 import { target, plan, sayPlan, saySession, saySet, topSet, logSet, logPlan, unlog, markFail, tickLift, isTry, stepOf, speedOf, refreshNotes, choices, setAim, hasAim, diff } from './train.js';
 
 const get = (k) => table('settings').get(k)?.value || '', put = (o) => write(Object.entries(o).map(([id, value]) => (value == null ? { table: 'settings', id, del: true } : { table: 'settings', id, set: { value: String(value) } })));
@@ -24,7 +24,8 @@ const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt
 const fit = (parts, gap = '\n\n') => { let out = ''; for (const x of parts.filter(Boolean)) { if (out.length + x.length > 3900) return `${out}${gap}…`; out += (out ? gap : '') + x; } return out; };
 
 // ---------- что показывает ----------
-async function load() { const [workouts, links, lifts, sets] = await Promise.all([t('workouts').list(), t('workout_lifts').list(), t('lifts').list(), t('sets').list()]); return { workouts, lifts, sets, of: (w) => links.filter((x) => x.workout_id === w.id).map((x) => lifts.find((l) => l.id === x.lift_id)).filter((l) => l && !l.archived) }; }
+const foodOn = () => get('tg_food') !== 'off';
+async function load() { const [workouts, links, lifts, sets, diet, foods, meals] = await Promise.all([t('workouts').list(), t('workout_lifts').list(), t('lifts').list(), t('sets').list(), ...(foodOn() ? [t('diet').list(), t('foods').list(), t('meals').list()] : [[], [], []])]); return { workouts, lifts, sets, diet, foods, meals, of: (w) => links.filter((x) => x.workout_id === w.id).map((x) => lifts.find((l) => l.id === x.lift_id)).filter((l) => l && !l.archived) }; }
 const on = (d, date) => d.workouts.filter((w) => w.weekdays.split(',').includes(String(weekday(date)))), doneOn = (d, l, date) => d.sets.filter((s) => s.lift_id === l.id && s.date === date && !isTry(l, s));
 const kgs = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
 // 🔼 +2,5 кг, 🔼 +1 подх.
@@ -97,17 +98,35 @@ async function press(d, l, [kind, id, act, by], mid) {
   const again = async (view) => { const f = await load(); return view(f, f.lifts.find((x) => x.id === l.id)); }, p = l && plan(l, d.sets), which = p?.done ? 'next' : 'now';
   if (kind === 'L') return pickView(d); if (kind === 'x') return { gone: true };
   if (kind === 'n') return addFresh(mid);
+  // Список упражнений дня: из него же задаём вопрос и в него возвращаемся
+  if (kind === 'o') { await keep({ list: { mid, w: Number(id) || 0, date: dc(act) } }); return listView(d, dc(act), Number(id) || 0); }
+  if (kind === 'ow') { await keep({ list: { mid, w: 0, date: dc(id) } }); return workoutsView(d, dc(id)); }
+  if (kind === 'ka') { const date = dc(act); for (const l0 of ownOf(d, date, id).flatMap((w) => d.of(w))) { const f = await load(), x = f.lifts.find((y) => y.id === l0.id); if (!doneOn(f, x, date).length && target(x, f.sets, date) && await logPlan(x, f.sets, { date })) await tickLift(x, date); } return listView(await load(), date, Number(id) || 0); }
+  if (['fd', 'm', 'b', 'bl', 'bh', 'bx'].includes(kind)) {
+    if (!foodOn()) return { text: 'Питание в боте выключено.' }; const date = dc(['fd', 'bl', 'bh'].includes(kind) ? id : act), num_ = Number(id);
+    if (kind === 'bl') return quickView(d, date); if (kind === 'bh') return { list: true, text: HOWEAT, markup: { inline_keyboard: [[{ text: '‹ К питанию', callback_data: `fd:${cd(date)}` }]] } };
+    let note = ''; if (kind === 'm' && d.diet.some((x) => x.id === num_)) await api(`eat/${num_}/${date}`, 'PUT', { done: by === '1' });
+    if (kind === 'b') { const f = d.foods.find((x) => x.id === num_); if (f) { const m = await addFood(f, f.grams, date); await keep({ last: { meals: [m.id] } }); note = `✅ ${esc(f.title)}, ${f.grams} г`; } }
+    if (kind === 'bx' && d.meals.some((m) => m.id === num_)) await t('meals').del(num_);
+    return foodView(await load(), date, note);
+  }
   if (!l) return null;
+  if (kind === 'k') {
+    const date = dc(act), w = Number(by) || 0; await keep({ list: { mid, w, date } });
+    if (!doneOn(d, l, date).length) { if (!target(l, d.sets, date)) return cardView(d, l); await logPlan(l, d.sets, { date }); await tickLift(l, date); }
+    return again(askView);
+  }
+  const home = state().list?.mid === mid ? state().list : null, home_ = async (note) => listView(await load(), home.date, home.w, note);
   if (kind === 'l' || kind === 'q') return cardView(d, l);
   if (kind === 's' && 'wrtov'.includes(act) && Number.isFinite(Number(by))) { await turn(d, l, act, Number(by)); await refreshNotes(l.id); return again(cardView); }
-  if (kind === 'c') { const c = choices(l, p, which).find((x) => x.id === act); if (!c) return cardView(d, l); if (p.done && p.last.fail && act !== 's' && act !== 'b') await markFail(l, p.last.date, false); await setAim((await t('lifts').list()).find((x) => x.id === l.id), which, c.aim); return again(settled); }
-  if (kind === 'y') return settled(d, l);
+  if (kind === 'c') { const c = choices(l, p, which).find((x) => x.id === act); if (!c) return cardView(d, l); if (p.done && p.last.fail && act !== 's' && act !== 'b') await markFail(l, p.last.date, false); await setAim((await t('lifts').list()).find((x) => x.id === l.id), which, c.aim); if (home) { const f = await load(), y = f.lifts.find((x) => x.id === l.id), q = plan(y, f.sets); return home_(`${q.done ? '✅' : '⚙️'} ${esc(y.title)}: ${q.done ? 'следующая неделя' : 'сегодня'} <b>${sayPlan(q.done ? q.next : q.now)}</b>`); } return again(settled); }
+  if (kind === 'y') return home ? home_(`✅ ${esc(l.title)}: следующая неделя <b>${sayPlan(p.next)}</b>`) : settled(d, l);
   if (kind === 'f' && p.done) { await markFail(l, p.last.date, act === '1'); if (act === '1' && hasAim(l)) await setAim(l, 'next', null); return again(askView); }
-  if (kind === 'u') { if (p.done) await unlog(l); return { ...(await again(cardView)), fresh: `↩️ ${esc(l.title)}: снова не сделано.` }; }
-  if (kind === 'g') { if (!p.done) { await logPlan(l, d.sets, {}); await tickLift(l, today()); } return { ...(await again(askView)), fresh: 'next' }; }
+  if (kind === 'u') { if (p.done) await unlog(l, home && doneOn(d, l, home.date).length ? home.date : undefined); if (home) return home_(`↩️ ${esc(l.title)}: снова не сделано`); return { ...(await again(cardView)), fresh: `↩️ ${esc(l.title)}: снова не сделано.` }; }
+  if (kind === 'g') { if (!p.done) { await logPlan(l, d.sets, {}); await tickLift(l, today()); } return { ...(await again(askView)), ...(!home && { fresh: 'next' }) }; }
   if (kind === 'e') { if (act && Number.isFinite(Number(by))) { await amend(d, l, act, Number(by)); await refreshNotes(l.id); return again(editView); } return editView(d, l); }
   if (kind === 'a') { const w = d.workouts.find((x) => x.id === Number(act)); if (w && !d.of(w).some((x) => x.id === l.id)) await t('workout_lifts').add({ workout_id: w.id, lift_id: l.id, sort: d.of(w).length }); await refreshNotes(l.id); return { text: `➕ «${esc(l.title)}» теперь в тренировке «${esc(w?.title || '')}».`, fresh: 'next' }; }
-  if (kind === 'ok') return { ...settled(d, l), fresh: 'next' };
+  if (kind === 'ok' && home) return home_(''); if (kind === 'ok') return { ...settled(d, l), fresh: 'next' };
   return null;
 }
 // Нажатия на кнопки под сообщением
@@ -117,6 +136,7 @@ async function taps(list) {
     if (!chat || String(q.from?.id) !== chat || String(q.message?.chat?.id) !== chat) continue; // чужие нажатия не считаются
     if ((state().tap || 0) >= update_id && update_id > (state().tap || 0) - 1000) continue; // это нажатие уже обработало другое устройство
     const parts = String(q.data || '').split(':'), d = await load(), mid = q.message.message_id, v = await press(d, d.lifts.find((x) => x.id === Number(parts[1])), parts, mid).catch((e) => ({ text: `Не получилось: ${esc(e.message)}` }));
+    if (v?.markup && !v.list && state().list?.mid === mid) v.markup = { inline_keyboard: [...v.markup.inline_keyboard, [{ text: '‹ К списку', callback_data: `o:${state().list.w}:${cd(state().list.date)}` }]] };
     if (v) { views.set(mid, v); if (v.fresh) news_ = v.fresh; }
     await keep({ tap: update_id });
     call('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
@@ -125,9 +145,51 @@ async function taps(list) {
   for (const [message_id, v] of views) if (v.gone) await call('deleteMessage', { chat_id: chat, message_id }).catch(() => {}); else await call('editMessageText', { chat_id: chat, message_id, text: v.text, parse_mode: 'HTML', reply_markup: v.markup }).catch((e) => { if (e.soft || e.after) throw e; });
   if (news_) { const d = await load(); await say(news_ === 'next' ? ahead(d, today()) : news_, keys(d, today()), true); }
 }
-// Кнопки под полем ввода: нажал – отправил сообщение, поэтому запись не потеряется, даже если LIFE закрыт
-function keys(d, date) { const left = on(d, date).flatMap((w) => d.of(w)).filter((l, i, a) => a.indexOf(l) === i && !doneOn(d, l, date).length).map((l) => [l, target(l, d.sets, date)]).filter(([, x]) => x); return { keyboard: [...left.map(([l, x]) => [{ text: `✅ ${l.title} ${sayPlan(x)}` }]), [{ text: 'Сегодня' }, { text: 'Программа' }], [{ text: '⚙️ Веса' }, { text: '➕ Новое' }, { text: 'Отмена' }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: 'жим лёжа 72,5 на 1' }; }
-const HELP = ['Я показываю веса и записываю подходы. Можно нажимать кнопки или писать:', '• <b>жим лёжа 65</b> – сделал по плану с весом 65\n• <b>жим лёжа 65 3×6</b> – три подхода по 6\n• <b>жим лёжа 65 6 6 5</b> – повторы по подходам\n• <b>жим лёжа 72,5 на 1</b> – рекорд\n• <b>жим лёжа не вышло</b> – вес не прибавлю\n• <b>бег 13 км/ч 30 мин</b> или <b>бег 30 мин 4 км</b>', '<b>Новое упражнение</b>: <b>новое присед 60 3×10</b>', 'После записи спрошу, получилось ли, и что делать на следующей неделе. Там же можно исправить запись или убрать «сделано».', '<b>Поменять вес</b>, ничего не записывая: кнопка <b>⚙️ Веса</b> или <b>план жим лёжа 67,5 3×6</b>', '<b>Сегодня</b>, <b>Завтра</b>, день недели (<b>среда</b>), <b>Программа</b>, <b>Отмена</b>', 'Я отвечаю, пока LIFE где-то открыт: на ноутбуке или телефоне. Если закрыт, просто пиши: запишу, когда откроешь. Главное, открой его в течение суток, дольше Telegram сообщения не хранит.'].join('\n\n');
+// Кнопки под полем ввода всегда одни и те же
+const keys = () => ({ keyboard: [[{ text: '🏋️ Отметить' }, ...(foodOn() ? [{ text: '🍽 Питание' }] : [])], [{ text: 'Сегодня' }, { text: 'Программа' }], [{ text: '⚙️ Веса' }, { text: '➕ Новое' }, { text: 'Отмена' }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: 'жим лёжа 72,5 на 1' });
+const cd = (date) => date.replaceAll('-', ''), dc = (x) => (/^\d{8}$/.test(x || '') ? `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6)}` : today());
+const dayButtons = (d, date) => ({ inline_keyboard: [[{ text: '🏋️ Отметить упражнения', callback_data: `o:0:${cd(date)}` }], ...(foodOn() ? [[{ text: '🍽 Питание', callback_data: `fd:${cd(date)}` }]] : [])] });
+
+// ---------- отметить упражнения ----------
+const ownOf = (d, date, wid) => (Number(wid) ? d.workouts.filter((w) => w.id === Number(wid)) : on(d, date));
+function listView(d, date, wid = 0, note = '') {
+  const ws = ownOf(d, date, wid), own = ws.flatMap((w) => d.of(w)).filter((l, i, a) => a.indexOf(l) === i), is = (l) => doneOn(d, l, date).length > 0, left = own.filter((l) => !is(l)), did = own.filter(is), D = cd(date);
+  const others = [{ text: 'Другая тренировка', callback_data: `ow:${D}` }];
+  if (!own.length) return { list: true, text: `${note ? `${note}\n\n` : ''}😌 <b>${dayName(date)}, ${long(date)}</b>\nПо программе ничего нет.`, markup: { inline_keyboard: [others] } };
+  const row = (l) => { const x = is(l) ? null : target(l, d.sets, date), made = doneOn(d, l, date); return [{ text: `${is(l) ? (made.some((s) => s.fail) ? '📝' : '✅') : '⬜'} ${l.title}: ${is(l) ? madeText(made) : x ? sayPlan(x) : 'вес не указан'}`, callback_data: `k:${l.id}:${D}:${wid}` }]; };
+  return { list: true, text: `${note ? `${note}\n\n` : ''}🏋️ <b>${esc(ws.map((w) => w.title).join(', '))}</b>\n${dayName(date)}, ${long(date)}\n${left.length ? `Сделано ${did.length} из ${own.length}. Нажми на то, что сделал.` : '🏁 Всё сделано. Отличная работа!'}`, markup: { inline_keyboard: [...left.map(row), ...did.map(row), ...(left.length > 1 ? [[{ text: '✅ Отметить всё по плану', callback_data: `ka:${wid}:${D}` }]] : []), others] } };
+}
+const workoutsView = (d, date) => ({ list: true, text: '🏋️ <b>Какую тренировку отметить?</b>', markup: { inline_keyboard: [...two(d.workouts.map((w) => ({ text: w.title, callback_data: `o:${w.id}:${cd(date)}` }))), [{ text: '‹ Назад', callback_data: `o:0:${cd(date)}` }]] } });
+
+// ---------- питание ----------
+const whole_ = (n) => new Intl.NumberFormat('ru').format(Math.round(n));
+const eatenOf = (list) => list.reduce((a, m) => { const k = m.grams / 100; a.kcal += kcalOf(m) * k; for (const x of 'pfc') a[x] += (m[x] || 0) * k; return a; }, { kcal: 0, p: 0, f: 0, c: 0 });
+function foodView(d, date, note = '') {
+  const mine = d.meals.filter((m) => m.date === date), sum = eatenOf(mine), aim = (k) => Number(S.settings[`b_${k}`]) || 0, D = cd(date), got = (x) => mine.find((m) => m.diet_id === x.id), extra = mine.filter((m) => !d.diet.some((x) => x.id === m.diet_id)), diet = d.diet.toSorted((a, b) => a.sort - b.sort || a.id - b.id);
+  const part = aim('kcal') ? Math.min(10, Math.round(sum.kcal / aim('kcal') * 10)) : 0, macro = [['p', 'Белки'], ['f', 'Жиры'], ['c', 'Углеводы']].filter(([k]) => aim(k) || sum[k]).map(([k, n]) => `${n} ${whole_(sum[k])}${aim(k) ? ` из ${whole_(aim(k))}` : ''} г`).join('\n');
+  const text = fit([note, `🍽 <b>Питание, ${near(date)}</b>\n<b>${whole_(sum.kcal)}</b>${aim('kcal') ? ` из ${whole_(aim('kcal'))}` : ''} ккал${aim('kcal') ? `\n${'🟩'.repeat(part)}${'⬜'.repeat(10 - part)}` : ''}${macro ? `\n${macro}` : ''}`,
+    ...diet.map((x) => { const m = got(x); return `${m ? '✅' : '⬜'} <b>${esc(x.title)}</b>${x.hint ? ` ${esc(x.hint)}` : ''}, ${whole_(kcalOf(m || x))} ккал${m ? '' : x.text ? `\n${esc(x.text.length > 400 ? `${x.text.slice(0, 399)}…` : x.text)}` : ''}`; }),
+    extra.length ? `<b>${diet.length ? 'Кроме рациона' : 'Съедено'}</b>\n${extra.map((m) => `${esc(m.title)}${m.whole ? '' : `, ${whole_(m.grams)} г`}: ${whole_(eatenOf([m]).kcal)} ккал`).join('\n')}` : '', !diet.length && !extra.length ? 'Рацион пока пуст. Добавь приёмы пищи в LIFE: Зал, Питание.' : '']);
+  return { list: true, text, markup: { inline_keyboard: [...two(diet.map((x) => ({ text: `${got(x) ? '✅' : '⬜'} ${x.title}`, callback_data: `m:${x.id}:${D}:${got(x) ? 0 : 1}` }))), ...extra.slice(-6).map((m) => [{ text: `✖️ Убрать: ${m.title}`, callback_data: `bx:${m.id}:${D}` }]), [...(d.foods.length ? [{ text: '➕ Быстрые блюда', callback_data: `bl:${D}` }] : []), { text: '✏️ Другое', callback_data: `bh:${D}` }], [{ text: `‹ ${near(addDays(date, -1))}`, callback_data: `fd:${cd(addDays(date, -1))}` }, ...(date < today() ? [{ text: `${near(addDays(date, 1))} ›`, callback_data: `fd:${cd(addDays(date, 1))}` }] : [])]] } };
+}
+const HOWEAT = 'Просто напиши мне, что съел:\n<b>съел творог 200 г</b> – если блюдо есть в быстрых\n<b>съел шаурма 650 ккал 30 белка</b> – любое другое';
+const quickView = (d, date) => ({ list: true, text: `➕ <b>Быстрые блюда, ${near(date)}</b>\nНажми, чтобы записать обычную порцию. Другой вес напиши словами: <b>съел творог 200 г</b>`, markup: { inline_keyboard: [...two(d.foods.toSorted((a, b) => a.title.localeCompare(b.title, 'ru')).slice(0, 60).map((f) => ({ text: `${f.title}, ${f.grams} г`, callback_data: `b:${f.id}:${cd(date)}` }))), [{ text: '‹ К питанию', callback_data: `fd:${cd(date)}` }]] } });
+const addFood = (f, grams, date, id) => t('meals').add({ ...(id && { id }), date, title: f.title, grams, kcal: f.kcal || 0, p: f.p, f: f.f, c: f.c, whole: 0 });
+// «съел творог 200 г», «съел шаурма 650 ккал 30 белка», «съел завтрак»
+async function eat(d, msg, upd) {
+  if (!foodOn()) return 'Питание в боте выключено. Включить можно в LIFE: Настройки, Бот в Telegram.';
+  const id = msg.date * 1e6 + (upd * 10) % 1e6, date = dateOf(msg), raw = norm(msg.text).replace(/^\p{L}+\s*/u, ''); if (!raw) return HOWEAT; if (d.meals.some((m) => m.id === id)) return null;
+  let left = raw; const cutOut = (re) => { const m = re.exec(left); if (!m) return null; left = left.replace(m[0], ' '); return Number(m[1]); };
+  const kcal = cutOut(/(\d+(?:\.\d+)?)\s*к?кал\p{L}*/u), p = cutOut(/(\d+(?:\.\d+)?)\s*(?:г\p{L}*\s*)?(?:белк\p{L}*|б)(?!\p{L})/u), grams = cutOut(/(\d+(?:\.\d+)?)\s*(?:г|гр|грам\p{L}*|мл)(?!\p{L})/u) ?? (kcal == null ? cutOut(/(\d+(?:\.\d+)?)\s*$/) : null), name = left.replace(/\s+/g, ' ').trim();
+  if (name.length < 2 || grams > 5000 || kcal > 10000) return HOWEAT;
+  const own = kcal == null && grams == null ? findLift(name, d.diet) : {}, food = kcal == null ? findLift(name, d.foods) : {};
+  if (own.lift) { await api(`eat/${own.lift.id}/${date}`, 'PUT', { done: true }); return { food: date, note: `✅ ${esc(own.lift.title)}` }; }
+  if (food.lift) { const m = await addFood(food.lift, Math.round(grams || food.lift.grams), date, id); await keep({ last: { meals: [m.id] } }); return { food: date, note: `✅ ${esc(m.title)}, ${m.grams} г: ${whole_(eatenOf([m]).kcal)} ккал` }; }
+  if (food.many || own.many) return `Какое именно? ${(food.many || own.many).slice(0, 6).map((x) => `«${esc(x)}»`).join(', ')}`;
+  if (kcal == null) return `«${esc(name)}» нет в быстрых блюдах. Напиши, сколько это калорий, например: <b>съел ${esc(name)} 400 ккал</b>`;
+  const m = await t('meals').add({ id, date, title: name[0].toUpperCase() + name.slice(1), grams: 100, whole: 1, kcal, p: p || 0 }); await keep({ last: { meals: [m.id] } }); return { food: date, note: `✅ ${esc(m.title)}: ${whole_(kcal)} ккал` };
+}
+const HELP = ['Я показываю веса и записываю подходы. Можно нажимать кнопки или писать:', '• <b>жим лёжа 65</b> – сделал по плану с весом 65\n• <b>жим лёжа 65 3×6</b> – три подхода по 6\n• <b>жим лёжа 65 6 6 5</b> – повторы по подходам\n• <b>жим лёжа 72,5 на 1</b> – рекорд\n• <b>жим лёжа не вышло</b> – вес не прибавлю\n• <b>бег 13 км/ч 30 мин</b> или <b>бег 30 мин 4 км</b>', '<b>Новое упражнение</b>: <b>новое присед 60 3×10</b>', '<b>🏋️ Отметить</b>: список на сегодня, нажимаешь на то, что сделал. Потом спрошу, получилось ли, и что делать на следующей неделе.', '<b>🍽 Питание</b>: галочки рациона и калории за день. Или напиши: <b>съел творог 200 г</b>, <b>съел шаурма 650 ккал</b>', '<b>Поменять вес</b>, ничего не записывая: кнопка <b>⚙️ Веса</b> или <b>план жим лёжа 67,5 3×6</b>', '<b>Сегодня</b>, <b>Завтра</b>, день недели (<b>среда</b>), <b>Программа</b>, <b>Отмена</b>', 'Я отвечаю, пока LIFE где-то открыт: на ноутбуке или телефоне. Если закрыт, просто пиши: запишу, когда откроешь. Нажатия на кнопки тоже дождутся. Главное, открой его в течение суток, дольше Telegram сообщения не хранит.'].join('\n\n');
 
 // ---------- разбор сообщений ----------
 const norm = (s) => s.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\d.,×x*\/\s–—-]/gu, ' ').replace(/(\d)\s*[хx*×]\s*(?=\d)/g, '$1×').replace(/(\d),(?=\d)/g, '$1.').replace(/\s+/g, ' ').trim();
@@ -160,7 +222,7 @@ export function readNumbers(raw, l, now) {
   return out?.length && out.every((v) => v.weight <= 600 && v.reps > 0 && v.reps <= 1000 && v.times > 0 && v.times <= 50) ? out : null;
 }
 const dateOf = (msg) => { const d = new Date(msg.date * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const COMMAND = { сегодня: 'today', today: 'today', завтра: 'tomorrow', программа: 'week', неделя: 'week', week: 'week', отмена: 'undo', undo: 'undo', веса: 'tune', новое: 'fresh', помощь: 'help', help: 'help', start: 'help' };
+const COMMAND = { сегодня: 'today', today: 'today', завтра: 'tomorrow', программа: 'week', неделя: 'week', week: 'week', отмена: 'undo', undo: 'undo', веса: 'tune', новое: 'fresh', отметить: 'mark', тренировка: 'mark', питание: 'food', еда: 'food', рацион: 'food', помощь: 'help', help: 'help', start: 'help' };
 
 const DAYS = ['понедельник', 'вторник', 'сред', 'четверг', 'пятниц', 'суббот', 'воскресень'];
 // «план жим лёжа 67,5 3×6»: поставить вес, а не записать подход
@@ -210,7 +272,7 @@ async function createLift(text, date, upd) {
 }
 async function addFresh() { const { fresh } = state(); if (!fresh) return { gone: true }; await keep({ fresh: null }); return { ...(await createLift(fresh.text, fresh.date, fresh.upd)), fresh: 'next' }; }
 async function undo() {
-  const { last } = state(); if (!last) return 'Отменять нечего.'; const own = last.ids.map((id) => table('sets').get(id)).filter(Boolean), l = table('lifts').get(last.lift); await keep({ last: null }); if (!own.length) return 'Отменять нечего.';
+  const { last } = state(); if (!last) return 'Отменять нечего.'; if (last.meals) { await keep({ last: null }); let n = 0; for (const id of last.meals) if (table('meals').has(id)) { await t('meals').del(id); n++; } return n ? 'Последняя запись еды убрана.' : 'Отменять нечего.'; } const own = last.ids.map((id) => table('sets').get(id)).filter(Boolean), l = table('lifts').get(last.lift); await keep({ last: null }); if (!own.length) return 'Отменять нечего.';
   for (const id of last.ids) if (table('sets').has(id)) await t('sets').del(id);
   if (l) { let was = null; try { was = JSON.parse(own[0].before); } catch { /* старая запись */ } if (was) { const keys_ = ['work', 'work_reps', 'work_reps_to', 'work_times', 'work_min', 'work_km', 'work_speed', 'aim', 'aim_reps', 'aim_times', 'aim_speed', 'aim_km', 'aim_week']; await t('lifts').set(last.lift, Object.fromEntries(keys_.map((k) => [k, was[k] ?? null]))); await refreshNotes(last.lift); } const row = (await t('lifts').list()).find((x) => x.id === last.lift), rest = (await load()).sets.some((s) => s.lift_id === last.lift && s.date === last.date && !isTry(row, s)); if (!rest) await tickLift(row, last.date, false); }
   return 'Последняя запись убрана.';
@@ -231,16 +293,20 @@ async function answer(updates) {
     const cmd = COMMAND[norm(m.text).replace(/^\//, '').split(' ')[0]], single = norm(m.text).split(' ').length === 1;
     const wd = single ? DAYS.findIndex((x) => norm(m.text).startsWith(x)) : -1; if (wd >= 0) { lines.push(dayText(await load(), addDays(today(), (wd - weekday(today()) + 7) % 7))); continue; }
     if (cmd === 'tune' && single) { tune = true; continue; }
+    if (cmd === 'mark' && single) { cards.push({ ...listView(await load(), today()), open: { w: 0, date: today() } }); continue; }
+    if (cmd === 'food' && single) { if (foodOn()) cards.push(foodView(await load(), today())); else lines.push('Питание в боте выключено. Включить можно в LIFE: Настройки, Бот в Telegram.'); continue; }
+    if (/^(съел|сьел|поел|выпил)\p{L}*(\s|$)/u.test(norm(m.text))) { const x = await eat(await load(), m, u.update_id).catch((e) => `Не записал: ${esc(e.message)}`); if (typeof x === 'string') lines.push(x); else if (x) { cards.push(foodView(await load(), x.food, x.note)); touched(); } continue; }
+    if (cmd === 'today' && single) { const d = await load(); cards.push({ text: dayText(d, today()), markup: dayButtons(d, today()) }); continue; }
     if (cmd === 'fresh') { const rest = m.text.replace(/^\P{L}*/u, '').replace(/^\p{L}+[\s:]*(упражнение[\s:]*)?/iu, '').trim(); if (!rest) lines.push(HOWNEW); else { cards.push(await createLift(rest, m.date, u.update_id)); changed = true; } continue; }
     if (/^план\s/.test(norm(m.text))) { lines.push(await setPlan(await load(), norm(m.text).slice(5))); changed = true; continue; }
     if (cmd && single) { const d = await load(); if (cmd === 'today' || cmd === 'tomorrow') { date = cmd === 'today' ? today() : addDays(today(), 1); lines.push(dayText(d, date)); date = today(); } else if (cmd === 'week') lines.push(weekText(d)); else if (cmd === 'undo') { lines.push(await undo()); changed = true; } else lines.push(HELP); } else { const x = await entry(await load(), m, u.update_id).catch((e) => `Не записал: ${esc(e.message)}`); if (typeof x === 'string') lines.push(x); else if (x?.card) cards.push(x.card); else if (x) { logs.push(x); changed = true; } }
   }
   // Одна-две записи: спрашиваю про каждую. Накопилось больше, пока LIFE был закрыт: одним списком.
   if (logs.length > 2 || logs.some((x) => !x.ask)) lines.push(...logs.map((x) => x.text)); else for (const x of logs) { const d = await load(); cards.push(askView(d, d.lifts.find((l) => l.id === x.ask), x.won)); }
-  if (logs.length || cards.length) { const d = await load(); if (logs.length || changed) lines.push(ahead(d, today())); }
+  if (logs.length || (cards.length && changed)) lines.push(ahead(await load(), today()));
   if (changed) touched();
   if (tune) { const v = pickView(await load()); await say(v.text, v.markup, true); }
-  for (const v of cards) await say(v.text, v.markup);
+  for (const v of cards) { const m = await say(v.text, v.markup); if (v.open) await keep({ list: { mid: m.message_id, ...v.open } }); }
   if (!lines.length) return;
   const d = await load(); let part = '';
   for (const [i, x] of lines.entries()) { if (part && (part.length + x.length > 3900)) { await say(part, keys(d, today())); part = ''; } part += (part ? '\n\n' : '') + x; if (i === lines.length - 1) await say(part, keys(d, today())); }
@@ -258,17 +324,18 @@ async function post(key, text, { markup, pin, quiet } = {}) {
   await keep({ sent: { ...all, [key]: { by: me, at: Date.now() } } }); await sync(); await wait(1200);
   if (state().sent?.[key]?.by !== me) return;
   const m = await say(text, markup, quiet); if (pin) await call('pinChatMessage', { chat_id: get('tg_chat'), message_id: m.message_id, disable_notification: true }).catch(() => {});
-  const sent = Object.fromEntries(Object.entries(state().sent || {}).filter(([k]) => k === 'week' || k >= addDays(today(), -3))); await keep({ sent: { ...sent, [key]: { id: m.message_id, hash: sum } } });
+  const sent = Object.fromEntries(Object.entries(state().sent || {}).filter(([k]) => k === 'week' || k === 'kb3' || k >= addDays(today(), -3))); await keep({ sent: { ...sent, [key]: { id: m.message_id, hash: sum } } });
 }
 async function news() {
   if (!get('tg_chat') || status.state !== 'ok') return;
   const d = await load(); if (!d.workouts.length) return;
   const now = today(), hour = new Date().getHours(), next = addDays(now, 1), quiet = hour < 8 || hour >= 21, list = on(d, now), ready = list.every((w) => d.of(w).every((l) => doneOn(d, l, now).length));
+  await post('kb3', `Обновил кнопки внизу: <b>🏋️ Отметить</b> открывает список упражнений${foodOn() ? ', <b>🍽 Питание</b> показывает рацион' : ''}.`, { markup: keys(), quiet: true });
   await post('week', weekText(d), { pin: true, quiet: true });
-  if (list.length) await post(now, dayText(d, now), { markup: keys(d, now), quiet });
+  if (list.length) await post(now, dayText(d, now), { markup: dayButtons(d, now), quiet });
   // Кардио: уровень держался достаточно, сегодня пробуем больше
   for (const l of list.flatMap((w) => d.of(w)).filter((x, i, a) => isCardio(x) && a.indexOf(x) === i)) { const p = plan(l, d.sets, now); if (p.now?.attempt && !p.done) await post(`${now}-try-${l.id}`, `🏃 <b>${esc(l.title)}</b>\nТы держал ${sayPlan(p.now.from)}. Сегодня пора попробовать больше.\n\nПо умолчанию: <b>${sayPlan(p.now)}</b>. Или выбери сам:`, { markup: { inline_keyboard: [...two(p.now.ways.map((x) => ({ text: `${x.label}: ${sayPlan({ ...x, cardio: true })}`, callback_data: `c:${l.id}:${x.id}` }))), [{ text: 'Пока так же', callback_data: `c:${l.id}:s` }]] }, quiet }); }
-  if (on(d, next).length && (hour >= 20 || (ready && hour >= 12))) await post(next, dayText(d, next), { markup: keys(d, next), quiet: true });
+  if (on(d, next).length && (hour >= 20 || (ready && hour >= 12))) await post(next, dayText(d, next), { quiet: true });
 }
 
 // ---------- работа ----------
@@ -296,7 +363,7 @@ const code = () => [...crypto.getRandomValues(new Uint8Array(9))].map((x) => x.t
 function guide() {
   const step = (a, ...b) => h('li', h('b', a), ...b);
   const el = form({ title: 'Бот в Telegram', action: 'Подключить', fields: [
-    { name: '_g', type: 'custom', spread: true, make: () => ({ get: () => ({}), el: h('div.guide', h('ol', step('Открой ', h('a', { href: 'https://t.me/BotFather', target: '_blank', rel: 'noopener noreferrer' }, '@BotFather'), ' в Telegram и напиши ', h('code', '/newbot'), '.'), step('Название ', 'любое, например LIFE. Потом имя латиницей, которое заканчивается на bot.'), step('BotFather пришлёт ключ: ', 'длинную строку с двоеточием. Скопируй её и вставь ниже. Больше никому его не показывай.')), h('p.muted.small', 'Второй аккаунт не нужен. Боту уходит только зал: упражнения, веса и повторы. Их видит Telegram, сквозного шифрования в чатах с ботами нет.')) }) },
+    { name: '_g', type: 'custom', spread: true, make: () => ({ get: () => ({}), el: h('div.guide', h('ol', step('Открой ', h('a', { href: 'https://t.me/BotFather', target: '_blank', rel: 'noopener noreferrer' }, '@BotFather'), ' в Telegram и напиши ', h('code', '/newbot'), '.'), step('Название ', 'любое, например LIFE. Потом имя латиницей, которое заканчивается на bot.'), step('BotFather пришлёт ключ: ', 'длинную строку с двоеточием. Скопируй её и вставь ниже. Больше никому его не показывай.')), h('p.muted.small', 'Второй аккаунт не нужен. Боту уходят зал и питание: упражнения, веса, повторы, приёмы пищи и калории. Их видит Telegram, сквозного шифрования в чатах с ботами нет.')) }) },
     { name: 'token', label: 'Ключ бота', type: 'password', required: true }],
   save: async (v) => { const token = v.token.trim(); if (!/^\d{5,15}:[\w-]{30,60}$/.test(token)) throw new Error('Ключ выглядит иначе: цифры, двоеточие и длинная строка'); const me = await call('getMe', {}, token); await call('deleteWebhook', {}, token); await put({ tg_token: token, tg_name: me.username, tg_chat: null, tg_state: null, tg_code: code() }); kick?.(); await S.refresh(); setTimeout(pair, 300); } });
   el.classList.add('wide');
@@ -310,6 +377,7 @@ export function botSettings() {
   if (!get('tg_token')) return h('div', h('p.muted', { style: { marginBottom: '12px' } }, 'Тренировка на сегодня с весами прошлой недели, и запись подходов прямо из зала.'), btn('Подключить бота', guide, { ic: 'dumbbell' }));
   return h('div', h('p', h('b', `@${name} `), chat ? h('span', { class: live.on ? 'resttext' : 'muted' }, live.on ? 'работает, отвечает только тебе' : live.text || 'подключаюсь') : h('span.muted', 'ждёт, когда ты с ним познакомишься')),
     h('p.muted.small', { style: { margin: '8px 0 12px' } }, 'Отвечает сразу, пока LIFE где-то открыт. Если закрыт, записи дождутся, но не дольше суток.'),
-    h('div.row.wrap', chat ? btn('Прислать тренировку', async () => { try { const d = await load(); await say(dayText(d, today()), keys(d, today())); toast('Отправлено'); } catch (e) { toast(e.message); } }, { ic: 'dumbbell' }) : btn('Познакомиться', pair, { kind: 'primary' }),
+    chat && h('label.row.botfood', h('input', { type: 'checkbox', checked: foodOn(), onchange: async (e) => { await put({ tg_food: e.target.checked ? null : 'off' }); toast(e.target.checked ? 'Питание в боте включено' : 'Питание больше не уходит в Telegram'); } }), h('span', 'Показывать питание в боте')),
+    h('div.row.wrap', chat ? btn('Прислать тренировку', async () => { try { const d = await load(); await say(dayText(d, today()), dayButtons(d, today())); toast('Отправлено'); } catch (e) { toast(e.message); } }, { ic: 'dumbbell' }) : btn('Познакомиться', pair, { kind: 'primary' }),
       btn('Отключить', async () => { await put({ tg_token: null, tg_name: null, tg_chat: null, tg_state: null, tg_code: null }); kick?.(); S.refresh(); }, { kind: 'plain' })));
 }

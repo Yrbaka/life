@@ -21,9 +21,10 @@ const rank = integer(0, 20000, true);
 const TABLES = {
   areas: { name: ['', title], icon: ['circle', text(40)], color: ['blue', text(20)], description: ['', text(2000)], goal_text: ['', text(500)], is_rest: [0, flag], hidden: [0, flag], sort: [0, integer(0, 9999)] },
   activities: { rest: [0, flag], area_id: [null, ref], title: ['', title], minutes: [30, minutes], effort: [2, integer(1, 3)] },
-  goals: { area_id: [null, ref], title: ['', title], description: ['', text(5000)], start_date: [null, day()], due_date: [null, day()], progress: [0, integer(0, 100)], status: ['active', status], scale: [null, (v) => v && choice('percent', 'steps', 'faceit', 'dota')(v)], rank_now: [null, rank], rank_to: [null, rank], why: ['', text(500)], finished: [null, day()], cheered: [null, rank] },
+  goals: { area_id: [null, ref], title: ['', title], description: ['', text(5000)], start_date: [null, day()], due_date: [null, day()], progress: [0, integer(0, 100)], status: ['active', status], scale: [null, (v) => v && choice('percent', 'steps', 'number', 'faceit', 'dota')(v)], rank_now: [null, rank], rank_to: [null, rank], why: ['', text(500)], finished: [null, day()], cheered: [null, rank], num_from: [null, number], num_now: [null, number], num_to: [null, number], unit: ['', text(12)], lift_id: [null, ref], cheered_num: [null, number] },
   projects: { area_id: [null, ref], goal_id: [null, ref], title: ['', title], description: ['', text(5000)], status: ['active', status] },
   steps: { goal_id: [null, ref], project_id: [null, ref], title: ['', title], done: [0, flag], done_on: [null, day()] },
+  num_log: { goal_id: [null, ref], date: [null, day(false)], old: [0, number], new: [0, number] },
   wins: { goal_id: [null, ref], date: [null, day(false)], text: ['', text(500)] },
   tasks: { area_id: [null, ref], goal_id: [null, ref], title: ['', text(200000, true)], note: ['', text(200000)], due_date: [null, day()], inbox: [0, flag], done: [0, flag], created: [null, day()], done_on: [null, day()] },
   plan_items: { rest: [0, flag], date: [null, day()], area_id: [null, ref], activity_id: [null, ref], goal_id: [null, ref], task_id: [null, ref], event_id: [null, ref], title: ['', title], minutes: [30, minutes], spent: [0, integer(0, 864000)], started: [null, integer(0, 2 ** 53, true)], by_hand: [0, flag], at: [null, clock], done: [0, flag], sort: [0, integer(0, 9999)] },
@@ -57,8 +58,8 @@ export const ALL_TABLES = [...Object.keys(TABLES), ...Object.keys(INNER)];
 // Что происходит с записью, когда удаляют ту, на которую она ссылается
 const LINKS = {
   areas: [['folders', 'area_id', 1], ['activities', 'area_id', 1], ['materials', 'area_id', 1], ['notes', 'area_id', 1], ['metrics', 'area_id', 1], ['goals', 'area_id'], ['projects', 'area_id'], ['tasks', 'area_id'], ['plan_items', 'area_id'], ['events', 'area_id'], ['habits', 'area_id'], ['workouts', 'area_id'], ['thoughts', 'area_id']],
-  goals: [['wins', 'goal_id', 1], ['goal_log', 'goal_id', 1], ['rank_log', 'goal_id', 1], ['steps', 'goal_id', 1], ['projects', 'goal_id'], ['tasks', 'goal_id'], ['plan_items', 'goal_id']],
-  projects: [['steps', 'project_id', 1]], events: [['event_skips', 'event_id', 1], ['plan_items', 'event_id'], ['workouts', 'event_id']], tasks: [['plan_items', 'task_id']], activities: [['plan_items', 'activity_id']], metrics: [['metric_logs', 'metric_id', 1]], folders: [['folders', 'parent_id', 1], ['materials', 'folder_id', 1]], lifts: [['sets', 'lift_id', 1], ['workout_lifts', 'lift_id', 1]], workouts: [['workout_lifts', 'workout_id', 1]], diet: [['meals', 'diet_id']],
+  goals: [['wins', 'goal_id', 1], ['num_log', 'goal_id', 1], ['goal_log', 'goal_id', 1], ['rank_log', 'goal_id', 1], ['steps', 'goal_id', 1], ['projects', 'goal_id'], ['tasks', 'goal_id'], ['plan_items', 'goal_id']],
+  projects: [['steps', 'project_id', 1]], events: [['event_skips', 'event_id', 1], ['plan_items', 'event_id'], ['workouts', 'event_id']], tasks: [['plan_items', 'task_id']], activities: [['plan_items', 'activity_id']], metrics: [['metric_logs', 'metric_id', 1]], folders: [['folders', 'parent_id', 1], ['materials', 'folder_id', 1]], lifts: [['goals', 'lift_id'], ['sets', 'lift_id', 1], ['workout_lifts', 'lift_id', 1]], workouts: [['workout_lifts', 'workout_id', 1]], diet: [['meals', 'diet_id']],
 };
 export const DEFAULTS = { name: '', theme: 'dark', accent: 'energy', start: 'today', currency: '₴', n_events: '1', n_deadlines: '1', n_habits: '1', n_plan: '1', deadline_time: '10:00', t_high: '480', t_normal: '300', t_low: '150', sleep_goal: '480', season: 'auto', bg: 'season', bg_dim: '25', steps_goal: '8000', ask_time: '1', done_look: 'check', clock: '1', n_pings: '1', sp_client: '',
   b_sex: 'm', b_age: '', b_height: '', b_weight: '', b_active: '1.55', b_goal: 'keep', b_kcal: '', b_p: '', b_f: '', b_c: '' };
@@ -162,6 +163,13 @@ export function sleepScore(nights, goal) {
 }
 const rankProgress = (g) => { const lo = RANK_FLOOR[g.scale]; return Math.max(0, Math.min(100, Math.floor(((g.rank_now || 0) - lo) * 100 / Math.max(1, (g.rank_to || 0) - lo)))); };
 
+// Цель числом: 70 из 100 кг. Начало можно указать, тогда счёт идёт от него (например, сбросить с 85 до 78).
+const numProgress = (g) => { const from = g.num_from || 0, all = (g.num_to || 0) - from; return g.num_now == null || !all ? 0 : Math.max(0, Math.min(100, Math.floor((g.num_now - from) / all * 100 + 1e-9))); };
+// Цель, связанная с упражнением, берёт лучший поднятый вес из зала сама
+async function syncLift(lift) {
+  if (!lift) return; const best = Math.max(0, ...rows('sets').filter((s) => s.lift_id === lift && !s.fail).map((s) => s.weight || 0)); if (!best) return;
+  for (const g of rows('goals')) if (g.lift_id === lift && g.scale === 'number' && g.status !== 'done' && g.num_now !== best) await update('goals', g.id, { num_now: best });
+}
 // ---------- изменения ----------
 function clean(name, data) { const f = TABLES[name] || fail('Не найдено'); return Object.fromEntries(Object.entries(data).filter(([k]) => k in f && k !== 'event_id' || (k === 'event_id' && name === 'event_skips')).map(([k, v]) => [k, f[k][1](v)])); }
 // Привычки «отмечать самой»: стоят, пока в направлении есть хоть одно сделанное занятие за день
@@ -178,6 +186,7 @@ async function create(name, raw) {
   if (row(name, id)) fail('Такая запись уже есть');
   if (name === 'event_skips' && rows(name).some((s) => s.event_id === data.event_id && s.date === data.date)) fail('Уже отменено');
   if (name === 'goals' && data.scale in RANK_FLOOR) data.progress = rankProgress(data);
+  if (name === 'goals' && data.scale === 'number') data.progress = numProgress(data);
   if ('created' in TABLES[name] && !data.created) data.created = today();
   if (raw.id && name === 'plan_items' && raw.event_id) data.event_id = raw.event_id;
   if (name === 'purchases' && data.status === 'received' && !data.bought) data.bought = today();
@@ -192,8 +201,10 @@ async function update(name, id, raw) {
   if (name === 'goals') {
     const goal = { ...before, ...data };
     if (goal.scale in RANK_FLOOR) data.progress = rankProgress(goal);
-    if (goal.scale !== before.scale) for (const l of rows('rank_log')) { if (l.goal_id === id) more.push({ table: 'rank_log', id: l.id, del: true }); } // Elo, MMR и проценты между собой не сравнить
+    if (goal.scale === 'number') data.progress = numProgress(goal);
+    if (goal.scale !== before.scale) for (const n of ['rank_log', 'num_log']) for (const l of rows(n)) { if (l.goal_id === id) more.push({ table: n, id: l.id, del: true }); } // Elo, MMR и проценты между собой не сравнить
     else {
+      if (goal.scale === 'number' && goal.lift_id === before.lift_id && before.num_now != null && goal.num_now != null && goal.num_now !== before.num_now) more.push({ table: 'num_log', id: newId(), set: { goal_id: id, date: today(), old: before.num_now, new: goal.num_now } });
       if (before.rank_now != null && goal.rank_now != null && goal.rank_now !== before.rank_now) more.push({ table: 'rank_log', id: newId(), set: { goal_id: id, date: today(), old: before.rank_now, new: goal.rank_now } });
       if ((data.progress ?? before.progress) !== before.progress) more.push({ table: 'goal_log', id: newId(), set: { goal_id: id, date: today(), old: before.progress, new: data.progress } });
     }
@@ -274,7 +285,7 @@ function duePings(d) {
   const has = table('ping_logs');
   return list('pings', (x) => !x.off).map((x) => ({ ...x, done: has.has(`${x.id}_${d}`) })).filter((x) => x.done || (x.period === 'daily' || (x.period === 'days' ? x.weekdays.split(',').includes(String(wd(d))) : x.date === d || (x.date && x.date < d && d === today() && ![...has.keys()].some((k) => k.startsWith(`${x.id}_`))))));
 }
-const kcalOf = (x) => x.kcal || (x.p || 0) * 4 + (x.f || 0) * 9 + (x.c || 0) * 4;
+export const kcalOf = (x) => x.kcal || (x.p || 0) * 4 + (x.f || 0) * 9 + (x.c || 0) * 4;
 function foodDay(d) { const goal = Number(settings().b_kcal) || 0, mine = rows('meals').filter((m) => m.date === d); return goal || rows('diet').length || mine.length ? { kcal: Math.round(sum(mine, (m) => kcalOf(m) * m.grams / 100)), goal } : null; }
 
 // Тренировка в календаре: еженедельное событие. При смене расписания прежние дни остаются в истории как были.
@@ -356,6 +367,7 @@ export async function handle(path, method = 'GET', body = {}) {
       // Цель, которая меряется этапами, считает прогресс сама
       const g = method !== 'DELETE' && a === 'goals' ? row('goals', out.id) : a === 'steps' ? row('goals', out.goal_id) : null;
       if (g?.scale === 'steps') { const all = rows('steps').filter((x) => x.goal_id === g.id), progress = all.length ? Math.floor(all.filter((x) => x.done).length / all.length * 100) : 0; if (progress !== g.progress) await update('goals', g.id, { progress }); }
+      if (a === 'sets') await syncLift(out.lift_id); else if (a === 'goals' && g?.lift_id) await syncLift(g.lift_id);
       return a === 'goals' && g ? row('goals', g.id) : out;
     }
     case 'boot': return { settings: settings(), areas: list('areas'), medals: Object.fromEntries([...table('medals')].map(([n, v]) => [n, v.png])), bgs: rows('files').filter((f) => f.owner === 'bg') };
@@ -448,7 +460,7 @@ export async function handle(path, method = 'GET', body = {}) {
     // Всё, что двигало цель, по датам: звания, проценты, этапы, дела, время из плана и свои заметки
     case 'goal-path': {
       const id = Number(a), mine = (n, f) => rows(n).filter((x) => x.goal_id === id && (!f || f(x)));
-      return { rank: mine('rank_log'), percent: mine('goal_log'), steps: mine('steps', (x) => x.done && x.done_on), tasks: mine('tasks', (x) => x.done && x.done_on), wins: mine('wins'), plan: mine('plan_items', (x) => x.done && x.date && !x.task_id).map((x) => ({ id: x.id, date: x.date, title: x.title, minutes: worked(x) })) };
+      return { rank: mine('rank_log'), percent: mine('goal_log'), steps: mine('steps', (x) => x.done && x.done_on), tasks: mine('tasks', (x) => x.done && x.done_on), wins: mine('wins'), num: mine('num_log'), lift: row('lifts', row('goals', id)?.lift_id) || null, sets: rows('sets').filter((s) => s.lift_id && s.lift_id === row('goals', id)?.lift_id), plan: mine('plan_items', (x) => x.done && x.date && !x.task_id).map((x) => ({ id: x.id, date: x.date, title: x.title, minutes: worked(x) })) };
     }
     case 'workout-event': return workoutEvent(Number(a), body.on);
     case 'stats': return stats(q);

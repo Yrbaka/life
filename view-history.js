@@ -2,7 +2,7 @@
 import { S, h, icon, ib, seg, section, fmt, weekday, WD, areaIcon, areaOf, bar, today, addDays, addMonths, monday, monthEnd, monthName, toDate, short, near, dur, plural } from './ui.js';
 import { api, t } from './api.js';
 import { perWeek, stage } from './habits.js';
-import { ladder, isRanked, rankDelta } from './ranks.js';
+import { ladder, isRanked, rankDelta, isNum, numLine } from './ranks.js';
 import { sleepSection } from './sleep.js';
 import { stepsSection } from './steps.js';
 import { yearCard, thoughtRows } from './view-thoughts.js';
@@ -80,6 +80,6 @@ export async function historyView() {
       section('Последние 8 недель', null, !x.weeks.some((w) => w.minutes) ? h('p.empty', 'График появится после первых отметок.') : h('div.colchart', x.weeks.map((w) => h('button', { type: 'button', 'aria-label': `Неделя с ${short(w.start)}: ${dur(w.minutes)}`, ...hover(`Неделя с ${short(w.start)}: ${dur(w.minutes)}, выполнено ${w.count}`) }, w.minutes === peak && h('span.num', hours(w.minutes)), h('i', { style: { height: `${(w.minutes / peak) * 130}px` } }), h('small.num', w.start.slice(8), '.', w.start.slice(5, 7)))))),
       !area && section('Куда ушло время', null, x.split.total ? [h('div.split', parts.filter((p) => p[1]).map(([n, v, c]) => h('i', { style: { background: c, flex: v }, title: `${n}: ${dur(v)}` }))), h('div.legend', parts.map(([n, v, c]) => h('span', h('i', { style: { background: c } }), `${n}, ${dur(v)}`))), h('p.muted.small', { style: { marginTop: '10px' } }, `Учтены дни, где указано свободное время: ${x.split.days}`)] : h('p.empty', 'Появится, когда укажешь свободное время на экране дня.')),
       section('Привычки', null, x.habits.length ? x.habits.map((r) => { const goal = Math.max(1, Math.round(perWeek(r) * days / 7)); return h('div.goal', h('div.row', h('span.grow', r.title), h('span.num', `${r.count} из ${goal}`)), bar(Math.min(100, Math.round(r.count / goal * 100))), h('p.muted.small', stage(r, r.total).name)); }) : h('p.empty', 'Здесь будет видно, как идут привычки.')),
-      section('Цели', null, x.goals.length ? x.goals.map((g) => h('div.goal', h('div.row', h('span.grow', g.title), !isRanked(g) && h('span.num', `${g.progress}%`)), isRanked(g) ? ladder(g) : bar(g.progress), h('p.muted.small', isRanked(g) ? rankDelta(g) : g.delta ? `За период ${g.delta > 0 ? '+' : '−'}${Math.abs(g.delta)} п.п.` : 'За период без изменений', g.minutes ? `, ${dur(g.minutes)}` : ''))) : h('p.empty', 'Активных целей нет.')),
+      section('Цели', null, x.goals.length ? x.goals.map((g) => h('div.goal', h('div.row', h('span.grow', g.title), !isRanked(g) && !isNum(g) && h('span.num', `${g.progress}%`)), isRanked(g) ? ladder(g) : isNum(g) ? numLine(g) : bar(g.progress), h('p.muted.small', isRanked(g) ? rankDelta(g) : g.delta ? `За период ${g.delta > 0 ? '+' : '−'}${Math.abs(g.delta)} п.п.` : 'За период без изменений', g.minutes ? `, ${dur(g.minutes)}` : ''))) : h('p.empty', 'Активных целей нет.')),
       !area && x.idle.length > 0 && section('Давно не было', null, h('p.muted.small', 'Просто для сведения: больше двух недель без отметок.'), x.idle.map((r) => h('a.li', { href: `#/area/${r.id}`, style: { textDecoration: 'none' } }, areaIcon(r.id), h('span.main', areaOf(r.id)?.name), h('span.muted', near(r.last)))))));
 }
