@@ -24,6 +24,8 @@ const TABLES = {
   goals: { area_id: [null, ref], title: ['', title], description: ['', text(5000)], start_date: [null, day()], due_date: [null, day()], progress: [0, integer(0, 100)], status: ['active', status], scale: [null, (v) => v && choice('percent', 'steps', 'number', 'faceit', 'dota')(v)], rank_now: [null, rank], rank_to: [null, rank], why: ['', text(500)], finished: [null, day()], cheered: [null, rank], num_from: [null, number], num_now: [null, number], num_to: [null, number], unit: ['', text(12)], lift_id: [null, ref], cheered_num: [null, number] },
   projects: { area_id: [null, ref], goal_id: [null, ref], title: ['', title], description: ['', text(5000)], status: ['active', status] },
   steps: { goal_id: [null, ref], project_id: [null, ref], title: ['', title], done: [0, flag], done_on: [null, day()] },
+  // Несделанное, с которым разобрались: перенёс (to) или отпустил
+  released: { item_id: [null, ref], event_id: [null, ref], date: [null, day(false)], to: [null, day()] },
   num_log: { goal_id: [null, ref], date: [null, day(false)], old: [0, number], new: [0, number] },
   wins: { goal_id: [null, ref], date: [null, day(false)], text: ['', text(500)] },
   tasks: { area_id: [null, ref], goal_id: [null, ref], title: ['', text(200000, true)], note: ['', text(200000)], due_date: [null, day()], inbox: [0, flag], done: [0, flag], created: [null, day()], done_on: [null, day()] },
@@ -271,12 +273,13 @@ function stats(q) {
 // Отдых и сегодняшние ещё не отмеченные занятия сюда не входят.
 function report(q) {
   const from = day(false)(q.from), to = day(false)(q.to), area = q.area ? Number(q.area) : null, now = today(), last = to < now ? to : now, list_ = [];
-  const push = (x, state, took) => { if (!area || x.area_id === area) list_.push({ date: x.date, title: x.title, area_id: x.area_id, minutes: x.minutes || 0, took, state, to: x.to }); };
+  const push = (x, state, took) => { if (!area || x.area_id === area) list_.push({ date: x.date, title: x.title, area_id: x.area_id, minutes: x.minutes || 0, took, state, to: x.to, pid: x.pid ?? null, eid: x.eid ?? null }); };
   if (from <= last) {
     const items = rows('plan_items').filter((p) => within(p.date, from, last)), [evs, own] = withDone(eventsBetween(from, last).filter((e) => e.in_plan), items), marks = new Map(items.filter((i) => i.event_id).map((i) => [`${i.event_id}_${i.date}`, i]));
-    const judge = (x, real) => { if (resting(x)) return; const took = real ? worked(real) : 0, asked = x.minutes || 0; if (real?.done) push(x, asked && took < asked * 0.9 ? 'part' : 'full', took); else if (took) push(x, 'part', took); else if (x.date < now) push(x, 'miss', 0); else push(x, 'wait', 0); };
-    for (const p of own) judge(p, p);
-    for (const e of evs) { const i = marks.get(`${e.id}_${e.on}`); judge({ date: e.on, title: e.title, area_id: e.area_id, rest: e.rest, minutes: i?.minutes ?? e.length }, i); }
+    const calm = new Map(rows('released').map((r) => [r.event_id ? `e${r.event_id}_${r.date}` : `p${r.item_id}`, r]));
+    const judge = (x, real) => { if (resting(x)) return; const took = real ? worked(real) : 0, asked = x.minutes || 0; if (real?.done) push(x, asked && took < asked * 0.9 ? 'part' : 'full', took); else if (took) push(x, 'part', took); else if (x.date < now) { const r = calm.get(x.eid ? `e${x.eid}_${x.date}` : `p${x.pid}`); push(r?.to ? { ...x, to: r.to } : x, r ? (r.to ? 'move' : 'free') : 'miss', 0); } else push(x, 'wait', 0); };
+    for (const p of own) judge({ ...p, pid: p.id }, p);
+    for (const e of evs) { const i = marks.get(`${e.id}_${e.on}`); judge({ eid: e.id, date: e.on, title: e.title, area_id: e.area_id, rest: e.rest, minutes: i?.minutes ?? e.length }, i); }
     for (const m of rows('moves')) if (within(m.from, from, last) && !resting(m)) push({ ...m, date: m.from }, 'move', 0);
   }
   return list_.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));

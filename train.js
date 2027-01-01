@@ -146,6 +146,20 @@ export function trend(a, b) {
   return s(a.w, b.w, 0.01) || s((a.to || a.reps) * a.times, (b.to || b.reps) * b.times, 0.5);
 }
 
+// ---------- разбор недели ----------
+// d: { lifts, sets, used } – used: упражнения из программы. mon: понедельник недели, которую разбираем.
+export function weekReport(d, mon) {
+  const end = addDays(mon, 7), prev = addDays(mon, -7), inside = (from, to) => d.sets.filter((s) => s.date >= from && s.date < to), now = inside(mon, end), was = inside(prev, mon), rows = [], missed = [];
+  for (const l of d.lifts.filter((x) => !x.archived)) {
+    const ses = sessions(l, d.sets), b = ses.filter((s) => s.date >= mon && s.date < end).at(-1), a = ses.filter((s) => s.date < mon).at(-1); if (!b) { if (d.used.has(l.id)) missed.push(l); continue; }
+    const to = { ...b, cardio: isCardio(l) }, n = a ? trend(a, to) : 0; let held = 1; for (const s of ses.filter((x) => x.date < mon).toReversed()) { if (!s.fail && !trend(s, to)) held++; else break; }
+    rows.push({ l, a, b, held, diff: a ? diff(a, to) : '', kind: b.fail ? 'hard' : !a ? 'first' : n > 0 ? 'up' : n < 0 ? 'down' : 'same' });
+  }
+  const tons = (list) => list.filter((s) => !s.fail).reduce((n, s) => n + (s.weight || 0) * (s.reps || 0) * (s.times || 1), 0), sum = (list, k) => r2(list.reduce((n, s) => n + (s[k] || 0), 0));
+  const best = d.lifts.flatMap((l) => { const before = topSet(l, d.sets.filter((s) => s.date < mon)), top = topSet(l, d.sets.filter((s) => s.date < end)); return before && top && top.id !== before.id && top.date >= mon && (isCardio(l) ? trend({ ...run([before]), cardio: true }, { ...run([top]), cardio: true }) > 0 : top.weight > before.weight || (!top.weight && top.reps > before.reps)) ? [{ l, top, before }] : []; });
+  return { rows, missed, best, days: new Set(now.map((s) => s.date)).size, daysWas: new Set(was.map((s) => s.date)).size, tons: tons(now), tonsWas: tons(was), minutes: sum(now, 'minutes'), minutesWas: sum(was, 'minutes'), of: (k) => rows.filter((x) => x.kind === k) };
+}
+
 // ---------- запись ----------
 const KEPT = ['work', 'work_reps', 'work_reps_to', 'work_times', 'work_min', 'work_km', 'work_speed', ...Object.keys(NONE)];
 // Рабочий вес меняется вместе с записью, пробы максимума его не трогают. Что было до записи, хранится в ней же: её можно снять.

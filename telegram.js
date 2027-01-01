@@ -4,7 +4,7 @@ import { S, h, btn, icon, form, dialog, toast, today, addDays, weekday, WD, mond
 import { t, api } from './api.js';
 import { table, write, sync, status, onChange, touched, device } from './store.js';
 import { isCardio, kcalOf } from './backend.js';
-import { target, plan, sayPlan, saySession, saySet, topSet, logSet, logPlan, unlog, markFail, tickLift, isTry, stepOf, speedOf, refreshNotes, choices, setAim, hasAim, diff } from './train.js';
+import { target, plan, sayPlan, saySession, saySet, topSet, logSet, logPlan, unlog, markFail, tickLift, isTry, stepOf, speedOf, refreshNotes, choices, setAim, hasAim, diff, weekReport, road } from './train.js';
 
 const get = (k) => table('settings').get(k)?.value || '', put = (o) => write(Object.entries(o).map(([id, value]) => (value == null ? { table: 'settings', id, del: true } : { table: 'settings', id, set: { value: String(value) } })));
 const state = () => { try { return JSON.parse(get('tg_state')) || {}; } catch { return {}; } }, keep = (o) => put({ tg_state: JSON.stringify({ ...state(), ...o }) });
@@ -146,9 +146,27 @@ async function taps(list) {
   if (news_) { const d = await load(); await say(news_ === 'next' ? ahead(d, today()) : news_, keys(d, today()), true); }
 }
 // Кнопки под полем ввода всегда одни и те же
-const keys = () => ({ keyboard: [[{ text: '🏋️ Отметить' }, ...(foodOn() ? [{ text: '🍽 Питание' }] : [])], [{ text: 'Сегодня' }, { text: 'Программа' }], [{ text: '⚙️ Веса' }, { text: '➕ Новое' }, { text: 'Отмена' }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: 'жим лёжа 72,5 на 1' });
+const keys = () => ({ keyboard: [[{ text: '🏋️ Отметить' }, ...(foodOn() ? [{ text: '🍽 Питание' }] : [])], [{ text: 'Сегодня' }, { text: 'Программа' }, { text: '📊 Итоги' }], [{ text: '⚙️ Веса' }, { text: '➕ Новое' }, { text: 'Отмена' }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: 'жим лёжа 72,5 на 1' });
 const cd = (date) => date.replaceAll('-', ''), dc = (x) => (/^\d{8}$/.test(x || '') ? `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6)}` : today());
 const dayButtons = (d, date) => ({ inline_keyboard: [[{ text: '🏋️ Отметить упражнения', callback_data: `o:0:${cd(date)}` }], ...(foodOn() ? [[{ text: '🍽 Питание', callback_data: `fd:${cd(date)}` }]] : [])] });
+
+// ---------- разбор недели ----------
+// Честные цифры и поддержка: просевший вес не провал, а повод понять, что делать дальше
+const pickOne = (list, seed) => list[[...seed].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % list.length];
+function reportText(d, mon) {
+  const used = new Set(d.workouts.flatMap((w) => d.of(w)).map((l) => l.id)), r = weekReport({ ...d, used }, mon), up = r.of('up'), same = r.of('same'), down = [...r.of('down'), ...r.of('hard')], first = r.of('first'), thisWeek = monday(today()) === mon, goal = (l) => { const p = plan(l, d.sets); return thisWeek || p.done ? p.next : p.now; };
+  const s = (x, y) => saySession(x.l, y).replace(' (не вышло)', ''), more = (a, b, f, unit) => { const n = Math.round((a - b) * 10) / 10; return !b || !n ? '' : n > 0 ? ` (+${f(n)} ${unit})` : ` (было ${f(b)})`; }, tons = (n) => kgs(Math.round(n / 100) / 10);
+  const head = `📊 <b>Разбор недели</b>\n${long(mon)} – ${long(addDays(mon, 6))}`;
+  if (!r.rows.length) return `${head}\n\nТренировок не было. Такое бывает, сила за неделю никуда не уходит.\n\n<b>Вернуться легко:</b> возьми прежние веса и сделай хотя бы одну тренировку. Напиши <b>Программа</b>, там всё готово.`;
+  const total = [`<b>Тренировок: ${r.days}</b>${r.daysWas ? r.days > r.daysWas ? `, на ${r.days - r.daysWas} больше, чем неделей раньше` : r.days === r.daysWas ? ', столько же, сколько неделей раньше' : `, неделей раньше ${r.daysWas}` : ''}`, r.tons ? `Поднял за неделю ${tons(r.tons)} т${more(Math.round(r.tons / 100) / 10, Math.round(r.tonsWas / 100) / 10, kgs, 'т')}` : '', r.minutes ? `Кардио ${kgs(r.minutes)} мин${more(r.minutes, r.minutesWas, kgs, 'мин')}` : ''].filter(Boolean).join('\n');
+  const grew = up.length ? `💪 <b>Выросло: ${up.length}</b>\n${up.map((x) => `${esc(x.l.title)}: ${s(x, x.a)} → <b>${s(x, x.b)}</b> (${x.diff})`).join('\n')}` : '', records = r.best.length ? `🏆 <b>Новые рекорды</b>\n${r.best.map((x) => `${esc(x.l.title)}: <b>${saySet(x.top)}</b>, было ${saySet(x.before)}`).join('\n')}` : '';
+  const keep_ = same.length ? `➡️ <b>На том же уровне: ${same.length}</b>\n${same.map((x) => { const g = goal(x.l); return `${esc(x.l.title)}: ${s(x, x.b)}${g && diff({ ...x.b, cardio: isCardio(x.l) }, g) && !diff({ ...x.b, cardio: isCardio(x.l) }, g).startsWith('−') ? `, теперь пробуй <b>${sayPlan(g)}</b>` : ''}`; }).join('\n')}\n<i>${pickOne(['Удержать вес тоже работа: тело к нему привыкает, и следующий шаг даётся легче.', 'Ровная неделя – это фундамент. С него и растут.', 'Ты не потерял ни килограмма. Теперь можно добавить повтор или подход.'], `${mon}s`)}${same.some((x) => x.held >= 3) ? `\n${esc(same.find((x) => x.held >= 3).l.title)} стоит уже ${same.find((x) => x.held >= 3).held}-ю тренировку. Попробуй +1 повторение, так сдвинуть проще, чем весом.` : ''}</i>` : '';
+  const hard = down.length ? `🔁 <b>Далось тяжело: ${down.length}</b>\n${down.map((x) => { const g = goal(x.l); return `${esc(x.l.title)}: ${x.kind === 'hard' ? `${s(x, x.b)} пока не вышло` : `${s(x, x.a)} → ${s(x, x.b)}`}${g ? `. Дальше <b>${sayPlan(g)}</b>` : ''}`; }).join('\n')}\n<i>${pickOne(['Одна слабая неделя не забирает силу. Чаще всего дело в сне, еде или усталости.', 'Это не шаг назад. Ты нашёл свой предел, а растут как раз возле него.', 'Бывает у всех, кто берёт серьёзные веса. Отдохни, поешь и попробуй снова.'], `${mon}d`)}</i>` : '';
+  const fresh = first.length ? `✨ <b>Первый раз</b>\n${first.map((x) => `${esc(x.l.title)}: ${s(x, x.b)}`).join('\n')}` : '', wait_ = r.missed.length && !thisWeek ? `⏳ <b>Ждут на этой неделе</b>\n${r.missed.slice(0, 12).map((l) => esc(l.title)).join(', ')}` : '';
+  const way = d.lifts.filter((l) => !l.archived && l.goal).map((l) => { const x = road(l, d.sets); return x?.now ? `🎯 ${esc(l.title)}: цель ${kgs(x.goal)} кг. ${x.record ? `Уже поднято ${kgs(x.record)}, ` : ''}по расчёту сейчас примерно ${Math.round(x.now)} кг на раз${x.won ? '. Цель взята!' : `, осталось ${Math.max(0, Math.round(x.goal - Math.max(x.now, x.record)))} кг`}` : ''; }).filter(Boolean).join('\n');
+  const end = up.length && !down.length ? 'Сильная неделя: есть рост, и ничего не просело. Так держать!' : up.length > down.length ? 'Вперёд больше, чем назад. Именно так и растут.' : up.length ? 'Рост есть даже в непростую неделю. Продолжай.' : down.length ? `Неделя была непростая, но ты пришёл${r.days > 1 ? ` ${r.days} раза`.replace(/(\d+) раза/, (_, n) => `${n} ${n < 5 ? 'раза' : 'раз'}`) : ''}. Это главное, веса догонят.` : 'Ты держишь уровень. Один маленький плюс на этой неделе, и будет рост.';
+  return fit([head, total, records, grew, keep_, hard, fresh, wait_, way, `<b>${end}</b>`]);
+}
 
 // ---------- отметить упражнения ----------
 const ownOf = (d, date, wid) => (Number(wid) ? d.workouts.filter((w) => w.id === Number(wid)) : on(d, date));
@@ -189,7 +207,7 @@ async function eat(d, msg, upd) {
   if (kcal == null) return `«${esc(name)}» нет в быстрых блюдах. Напиши, сколько это калорий, например: <b>съел ${esc(name)} 400 ккал</b>`;
   const m = await t('meals').add({ id, date, title: name[0].toUpperCase() + name.slice(1), grams: 100, whole: 1, kcal, p: p || 0 }); await keep({ last: { meals: [m.id] } }); return { food: date, note: `✅ ${esc(m.title)}: ${whole_(kcal)} ккал` };
 }
-const HELP = ['Я показываю веса и записываю подходы. Можно нажимать кнопки или писать:', '• <b>жим лёжа 65</b> – сделал по плану с весом 65\n• <b>жим лёжа 65 3×6</b> – три подхода по 6\n• <b>жим лёжа 65 6 6 5</b> – повторы по подходам\n• <b>жим лёжа 72,5 на 1</b> – рекорд\n• <b>жим лёжа не вышло</b> – вес не прибавлю\n• <b>бег 13 км/ч 30 мин</b> или <b>бег 30 мин 4 км</b>', '<b>Новое упражнение</b>: <b>новое присед 60 3×10</b>', '<b>🏋️ Отметить</b>: список на сегодня, нажимаешь на то, что сделал. Потом спрошу, получилось ли, и что делать на следующей неделе.', '<b>🍽 Питание</b>: галочки рациона и калории за день. Или напиши: <b>съел творог 200 г</b>, <b>съел шаурма 650 ккал</b>', '<b>Поменять вес</b>, ничего не записывая: кнопка <b>⚙️ Веса</b> или <b>план жим лёжа 67,5 3×6</b>', '<b>Сегодня</b>, <b>Завтра</b>, день недели (<b>среда</b>), <b>Программа</b>, <b>Отмена</b>', 'Я отвечаю, пока LIFE где-то открыт: на ноутбуке или телефоне. Если закрыт, просто пиши: запишу, когда откроешь. Нажатия на кнопки тоже дождутся. Главное, открой его в течение суток, дольше Telegram сообщения не хранит.'].join('\n\n');
+const HELP = ['Я показываю веса и записываю подходы. Можно нажимать кнопки или писать:', '• <b>жим лёжа 65</b> – сделал по плану с весом 65\n• <b>жим лёжа 65 3×6</b> – три подхода по 6\n• <b>жим лёжа 65 6 6 5</b> – повторы по подходам\n• <b>жим лёжа 72,5 на 1</b> – рекорд\n• <b>жим лёжа не вышло</b> – вес не прибавлю\n• <b>бег 13 км/ч 30 мин</b> или <b>бег 30 мин 4 км</b>', '<b>Новое упражнение</b>: <b>новое присед 60 3×10</b>', '<b>🏋️ Отметить</b>: список на сегодня, нажимаешь на то, что сделал. Потом спрошу, получилось ли, и что делать на следующей неделе.', '<b>🍽 Питание</b>: галочки рациона и калории за день. Или напиши: <b>съел творог 200 г</b>, <b>съел шаурма 650 ккал</b>', '<b>📊 Итоги</b>: разбор прошлой недели. По понедельникам присылаю его сам.', '<b>Поменять вес</b>, ничего не записывая: кнопка <b>⚙️ Веса</b> или <b>план жим лёжа 67,5 3×6</b>', '<b>Сегодня</b>, <b>Завтра</b>, день недели (<b>среда</b>), <b>Программа</b>, <b>Отмена</b>', 'Я отвечаю, пока LIFE где-то открыт: на ноутбуке или телефоне. Если закрыт, просто пиши: запишу, когда откроешь. Нажатия на кнопки тоже дождутся. Главное, открой его в течение суток, дольше Telegram сообщения не хранит.'].join('\n\n');
 
 // ---------- разбор сообщений ----------
 const norm = (s) => s.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\d.,×x*\/\s–—-]/gu, ' ').replace(/(\d)\s*[хx*×]\s*(?=\d)/g, '$1×').replace(/(\d),(?=\d)/g, '$1.').replace(/\s+/g, ' ').trim();
@@ -222,7 +240,7 @@ export function readNumbers(raw, l, now) {
   return out?.length && out.every((v) => v.weight <= 600 && v.reps > 0 && v.reps <= 1000 && v.times > 0 && v.times <= 50) ? out : null;
 }
 const dateOf = (msg) => { const d = new Date(msg.date * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const COMMAND = { сегодня: 'today', today: 'today', завтра: 'tomorrow', программа: 'week', неделя: 'week', week: 'week', отмена: 'undo', undo: 'undo', веса: 'tune', новое: 'fresh', отметить: 'mark', тренировка: 'mark', питание: 'food', еда: 'food', рацион: 'food', помощь: 'help', help: 'help', start: 'help' };
+const COMMAND = { сегодня: 'today', today: 'today', завтра: 'tomorrow', программа: 'week', неделя: 'week', week: 'week', отмена: 'undo', undo: 'undo', веса: 'tune', новое: 'fresh', отметить: 'mark', тренировка: 'mark', питание: 'food', еда: 'food', итоги: 'report', итог: 'report', разбор: 'report', анализ: 'report', рацион: 'food', помощь: 'help', help: 'help', start: 'help' };
 
 const DAYS = ['понедельник', 'вторник', 'сред', 'четверг', 'пятниц', 'суббот', 'воскресень'];
 // «план жим лёжа 67,5 3×6»: поставить вес, а не записать подход
@@ -293,6 +311,7 @@ async function answer(updates) {
     const cmd = COMMAND[norm(m.text).replace(/^\//, '').split(' ')[0]], single = norm(m.text).split(' ').length === 1;
     const wd = single ? DAYS.findIndex((x) => norm(m.text).startsWith(x)) : -1; if (wd >= 0) { lines.push(dayText(await load(), addDays(today(), (wd - weekday(today()) + 7) % 7))); continue; }
     if (cmd === 'tune' && single) { tune = true; continue; }
+    if (cmd === 'report' && single) { const d = await load(), mon = monday(today()), last = addDays(mon, -7); lines.push(reportText(d, d.sets.some((s) => s.date >= last && s.date < mon) ? last : mon)); continue; }
     if (cmd === 'mark' && single) { cards.push({ ...listView(await load(), today()), open: { w: 0, date: today() } }); continue; }
     if (cmd === 'food' && single) { if (foodOn()) cards.push(foodView(await load(), today())); else lines.push('Питание в боте выключено. Включить можно в LIFE: Настройки, Бот в Telegram.'); continue; }
     if (/^(съел|сьел|поел|выпил)\p{L}*(\s|$)/u.test(norm(m.text))) { const x = await eat(await load(), m, u.update_id).catch((e) => `Не записал: ${esc(e.message)}`); if (typeof x === 'string') lines.push(x); else if (x) { cards.push(foodView(await load(), x.food, x.note)); touched(); } continue; }
@@ -324,14 +343,16 @@ async function post(key, text, { markup, pin, quiet } = {}) {
   await keep({ sent: { ...all, [key]: { by: me, at: Date.now() } } }); await sync(); await wait(1200);
   if (state().sent?.[key]?.by !== me) return;
   const m = await say(text, markup, quiet); if (pin) await call('pinChatMessage', { chat_id: get('tg_chat'), message_id: m.message_id, disable_notification: true }).catch(() => {});
-  const sent = Object.fromEntries(Object.entries(state().sent || {}).filter(([k]) => k === 'week' || k === 'kb3' || k >= addDays(today(), -3))); await keep({ sent: { ...sent, [key]: { id: m.message_id, hash: sum } } });
+  const sent = Object.fromEntries(Object.entries(state().sent || {}).filter(([k]) => k === 'week' || k === 'kb4' || k === `report-${monday(today())}` || (/^\d/.test(k) && k >= addDays(today(), -3)))); await keep({ sent: { ...sent, [key]: { id: m.message_id, hash: sum } } });
 }
 async function news() {
   if (!get('tg_chat') || status.state !== 'ok') return;
   const d = await load(); if (!d.workouts.length) return;
   const now = today(), hour = new Date().getHours(), next = addDays(now, 1), quiet = hour < 8 || hour >= 21, list = on(d, now), ready = list.every((w) => d.of(w).every((l) => doneOn(d, l, now).length));
-  await post('kb3', `Обновил кнопки внизу: <b>🏋️ Отметить</b> открывает список упражнений${foodOn() ? ', <b>🍽 Питание</b> показывает рацион' : ''}.`, { markup: keys(), quiet: true });
+  await post('kb4', 'Обновил кнопки внизу: <b>📊 Итоги</b> показывают разбор прошлой недели. По понедельникам пришлю его сам.', { markup: keys(), quiet: true });
   await post('week', weekText(d), { pin: true, quiet: true });
+  // Разбор прошлой недели: в понедельник. Если LIFE тогда был закрыт, то до среды.
+  const mon = monday(now), last = addDays(mon, -7); if (weekday(now) < 3 && hour >= 7 && !state().sent?.[`report-${mon}`]?.id && d.sets.some((s) => s.date >= addDays(last, -21) && s.date < mon)) await post(`report-${mon}`, reportText(d, last), { quiet });
   if (list.length) await post(now, dayText(d, now), { markup: dayButtons(d, now), quiet });
   // Кардио: уровень держался достаточно, сегодня пробуем больше
   for (const l of list.flatMap((w) => d.of(w)).filter((x, i, a) => isCardio(x) && a.indexOf(x) === i)) { const p = plan(l, d.sets, now); if (p.now?.attempt && !p.done) await post(`${now}-try-${l.id}`, `🏃 <b>${esc(l.title)}</b>\nТы держал ${sayPlan(p.now.from)}. Сегодня пора попробовать больше.\n\nПо умолчанию: <b>${sayPlan(p.now)}</b>. Или выбери сам:`, { markup: { inline_keyboard: [...two(p.now.ways.map((x) => ({ text: `${x.label}: ${sayPlan({ ...x, cardio: true })}`, callback_data: `c:${l.id}:${x.id}` }))), [{ text: 'Пока так же', callback_data: `c:${l.id}:s` }]] }, quiet }); }
@@ -346,6 +367,7 @@ async function work() {
   for (;;) {
     if (!get('tg_token')) { live.on = false; await nap(60000); continue; }
     try {
+      for (let i = 0; i < 8 && offset == null && status.state !== 'ok'; i++) await wait(700); // при запуске сначала обмен, потом сообщения
       if (Date.now() - checked > 20000) { checked = Date.now(); await news(); }
       const list = await call('getUpdates', { offset, timeout: 20, allowed_updates: ['message', 'callback_query'] }, get('tg_token'), 35000);
       live.on = true; live.text = '';

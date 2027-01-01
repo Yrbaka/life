@@ -1,5 +1,5 @@
 // Сегодня: состояние дня, лента времени, план, события, привычки.
-import { S, h, icon, btn, ib, tick, section, seg, areaIcon, areaOf, colorOf, colorFor, isRest, menu, dialog, toast, today, addDays, dayName, long, near, dur, plural, brief } from './ui.js';
+import { S, h, icon, btn, ib, tick, section, seg, areaIcon, areaOf, colorOf, colorFor, isRest, menu, dialog, toast, today, addDays, dayName, long, near, dur, plural, brief, weekday } from './ui.js';
 import { wants, askTook } from './took.js';
 import { gymToday } from './view-gym.js';
 import { lateCheer } from './praise.js';
@@ -164,7 +164,7 @@ export async function todayView([date = today()]) {
           took(i, i.minutes), timer(i, date), ib('ellipsis', `Действия: ${i.title}`, () => itemMenu(i)))))
           : h('p.empty', day.rest_day ? 'Сегодня ничего не нужно. Передумаешь, план можно собрать в любой момент.' : 'Выбери, чем хочется заняться. Заполнять всё время не нужно.'),
         h('div.row.wrap', { style: { marginTop: '16px' } }, btn(plan.length ? 'Добавить занятия' : 'Собрать день', () => picker(date, day.energy), { ic: 'plus', kind: 'primary' }), btn('Отдых', rest, { ic: 'coffee' }),
-          !plan.length && btn(day.rest_day ? 'Вернуть обычный день' : 'Оставить день пустым', () => setDay(date, { rest_day: day.rest_day ? 0 : 1 }), { kind: 'plain' }))), gym.map((x) => x.el)),
+          !plan.length && btn(day.rest_day ? 'Вернуть обычный день' : 'Оставить день пустым', () => setDay(date, { rest_day: day.rest_day ? 0 : 1 }), { kind: 'plain' }))), weekday(today()) === 0 && isToday && h('a.weekcard', { href: `#/history/${addDays(today(), -7)}` }, icon('chart-column'), h('span.grow', h('b', 'Разбор прошлой недели готов'), h('small.muted', 'Что получилось и какой шаг ближайший')), icon('chevron-right')), gym.map((x) => x.el)),
       h('div',
         (isToday || date > today() || pings.length > 0) && pingSection(pings, date),
         (other.length + deadlines.length > 0) && section('Ещё в этот день', null,

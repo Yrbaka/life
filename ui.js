@@ -62,6 +62,7 @@ export const dayName = (s) => cap(fmt(s, { weekday: 'long' }));
 export const short = (s) => fmt(s, { day: 'numeric', month: 'short', ...(s.slice(0, 4) !== today().slice(0, 4) && { year: 'numeric' }) });
 export const long = (s) => fmt(s, { day: 'numeric', month: 'long' });
 export const monthName = (s) => cap(`${fmt(s, { month: 'long' })} ${s.slice(0, 4)}`);
+export const dm = (s) => fmt(s, { day: 'numeric', month: 'short' }); // без года: период и так подписан
 export const near = (s) => ({ [today()]: 'сегодня', [addDays(today(), 1)]: 'завтра', [addDays(today(), -1)]: 'вчера' })[s] || short(s);
 export const dur = (m) => { const a = Math.floor(m / 60), b = Math.round(m % 60); return a && b ? `${a} ч ${b} мин` : a ? `${a} ч` : `${b} мин`; };
 export const mins = (t) => { const [a, b] = t.split(':').map(Number); return a * 60 + b; };
